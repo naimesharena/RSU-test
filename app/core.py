@@ -205,8 +205,46 @@ def _extract_pdf_stock_positions(text: str, file_name: str, page_number: int, sy
     return out
 
 
+def _extract_pdf_cash_events(text: str, file_name: str, page_number: int, symbols=("AMD","QCOM")):
+    """Extract simple cash-flow activity rows from selectable E*TRADE PDF text."""
+    report_date=_statement_end_date(text)
+    if not report_date:return []
+    lines=text.splitlines()
+    start=next((i for i,line in enumerate(lines) if "cash flow activity by date" in line.lower()),None)
+    if start is None:return []
+    events=[]
+    row_re=re.compile(r"^(\d{1,2}/\d{1,2})(?:\s+\d{1,2}/\d{1,2})?\s+(.+)$")
+    amount_re=re.compile(r"\(?\$?\s*-?[\d,]+\.\d{2}\)?")
+    for line_no,line in enumerate(lines[start+1:],start+2):
+        if any(key in line.upper() for key in ("NET CREDITS", "MONEY MARKET FUND", "TRANSFERS, CORPORATE ACTIONS")):break
+        m=row_re.match(line.strip())
+        if not m:continue
+        date_token,detail=m.groups()
+        category_match=re.match(r"(Qualified Dividend|Tax Withholding|Interest Income)\b(.*)",detail,re.I)
+        if not category_match:continue
+        kind=category_match.group(1).lower();description=category_match.group(2).strip()
+        amounts=amount_re.findall(description)
+        if not amounts:continue
+        amount=num(amounts[-1])
+        if amount is None:continue
+        mm,dd=map(int,date_token.split("/"))
+        year=report_date.year-1 if mm>report_date.month and report_date.month<=3 else report_date.year
+        try:event_date=date(year,mm,dd)
+        except ValueError:continue
+        symbol=""
+        upper=description.upper()
+        if "QUALCOMM" in upper:symbol="QCOM"
+        elif "ADVANCED MICRO DEVICES" in upper or re.search(r"\bAMD\b",upper):symbol="AMD"
+        else:
+            symbol=next((s for s in symbols if re.search(rf"\b{re.escape(s)}\b",upper)),"")
+        event_kind="dividend" if kind=="qualified dividend" else ("withholding" if kind=="tax withholding" else "interest")
+        events.append({"date":event_date,"kind":event_kind,"symbol":symbol,"description":description,
+                       "amount":amount,"currency":"USD","source":f"{file_name} | PDF page {page_number} | line {line_no}"})
+    return events
+
+
 def pdf_extract(paths, symbols=("AMD","QCOM")):
-    extracted=[]; issues=[]; stock_positions=[]
+    extracted=[]; issues=[]; stock_positions=[]; cash_events=[]
     for path in paths:
         try:
             import pdfplumber
@@ -215,12 +253,14 @@ def pdf_extract(paths, symbols=("AMD","QCOM")):
                     text=(page.extract_text() or "").strip()
                     extracted.append((Path(path).name,pageno,text,"Text extraction" if text else "OCR needed"))
                     if not text: issues.append(Issue("Review","PDF Extraction",f"Page {pageno} has no selectable text; OCR/manual review required.",Path(path).name))
-                    else:stock_positions.extend(_extract_pdf_stock_positions(text,Path(path).name,pageno,symbols))
+                    else:
+                        stock_positions.extend(_extract_pdf_stock_positions(text,Path(path).name,pageno,symbols))
+                        cash_events.extend(_extract_pdf_cash_events(text,Path(path).name,pageno,symbols))
         except ImportError:
             issues.append(Issue("Review","PDF Extraction","Install pdfplumber to extract PDF text; source file retained in audit list.",Path(path).name))
         except Exception as exc:
             issues.append(Issue("Error","PDF Extraction",str(exc),Path(path).name))
-    return extracted,issues,stock_positions
+    return extracted,issues,stock_positions,cash_events
 
 
 def make_output(*, fy_start: int, gl_paths: list[str], holding_paths: list[str], market_path: str,
@@ -237,15 +277,22 @@ def make_output(*, fy_start: int, gl_paths: list[str], holding_paths: list[str],
         issues.append(Issue("Review","FA Completeness","No ByStatus Sellable workbook was selected. Unsold acquisition lots cannot be reconstructed from G&L sale rows alone."))
     issues.extend([
         Issue("Review","FA Completeness","ByStatus is a point-in-time source. Historical holdings are reconstructed from acquisition lots and G&L sales, then compared with dated PDF statement balances; investigate every mismatch and any sale/transfer missing from G&L."),
-        Issue("Review","Dividend","No structured dividend input mapping is configured; the Dividend schedule remains blank until dividend transactions are independently entered and reviewed."),
-        Issue("Review","Other Income / FTC","Other foreign income, withholding evidence, DTAA/Form 67 and Schedule TR are not inferred from PDF text; complete those schedules manually."),
+        Issue("Review","Other Income / FTC","Only identifiable E*TRADE cash-flow interest/dividend/withholding rows are automated. Review other foreign income, tax-credit evidence, DTAA/Form 67 and Schedule TR manually."),
         Issue("Review","Formula Audit","Source formula-by-formula validation is not connected. The source calculation sheet is not copied; compare its formulas and results manually."),
     ])
     try: rates=load_rate_series(rate_path,rate_sheet,rate_date_col,rate_value_col)
     except Exception as exc: raise ValueError(f"Cannot read INR rate series: {exc}")
     if not rates: issues.append(Issue("Error","INR Working","No valid date/rate rows were found."))
     symbols=sorted({x['symbol'] for x in lots if x['symbol']})
-    pdf_rows,pdf_issues,pdf_positions=pdf_extract(pdf_paths,symbols); issues.extend(pdf_issues)
+    pdf_rows,pdf_issues,pdf_positions,pdf_cash_events=pdf_extract(pdf_paths,symbols); issues.extend(pdf_issues)
+    # Deduplicate identical activity rows if statements overlap, retaining a source reference.
+    unique_cash={}
+    for event in pdf_cash_events:
+        key=(event["date"],event["kind"],event["symbol"],event["description"],round(event["amount"],2))
+        if key in unique_cash:
+            issues.append(Issue("Review","Duplicate PDF Activity",f"Duplicate activity row {event['kind']} {event['date']} {event['amount']:.2f} was ignored; compare sources.",event["source"]))
+        else:unique_cash[key]=event
+    pdf_cash_events=list(unique_cash.values())
     if pdf_paths and not pdf_positions:
         issues.append(Issue("Review","PDF / Holding Reconciliation","No dated stock position totals were parsed from the selected PDFs. Confirm statement layout/OCR and reconcile the holdings manually."))
     for sym in symbols:
@@ -273,6 +320,43 @@ def make_output(*, fy_start: int, gl_paths: list[str], holding_paths: list[str],
     def price_for(sym,d,field="close"):
         hits=[x for x in price_data.get(sym,[]) if x[0]<=d]
         return hits[-1] if hits else None
+
+    # Build dividend and other-income rows from parsed E*TRADE cash-flow entries.
+    # These values are source statement amounts; no withholding or tax rate is inferred.
+    withholding_by_key={}
+    withholding_events=[]
+    for event in pdf_cash_events:
+        if event["kind"]=="withholding":
+            key=(event["date"],event["symbol"])
+            withholding_by_key[key]=withholding_by_key.get(key,0)+abs(event["amount"])
+            withholding_events.append(event)
+    dividend_events=[e for e in pdf_cash_events if e["kind"]=="dividend" and fy_start_date<=e["date"]<=fy_end]
+    interest_events=[e for e in pdf_cash_events if e["kind"]=="interest" and fy_start_date<=e["date"]<=fy_end]
+    dividend_rows=[]; other_income_rows=[]; matched_withholding=set()
+    for event in dividend_events:
+        key=(event["date"],event["symbol"]); tax_fc=withholding_by_key.get(key,0); matched_withholding.add(key)
+        fx=rate_for(event["date"],True)
+        if not fx:issues.append(Issue("Review","Dividend FX",f"No supplied prior-month-end INR rate for dividend dated {event['date']}.",event["source"]))
+        dividend_rows.append([event["symbol"] or event["description"],event["date"],event["amount"],tax_fc,event["amount"]-tax_fc,event["currency"],fx[1] if fx else None,fx[0] if fx else None,event["amount"]*fx[1] if fx else None,(event["amount"]-tax_fc)*fx[1] if fx else None,tax_fc*fx[1] if fx else None,event["source"]])
+    for event in interest_events:
+        key=(event["date"],event["symbol"]); tax_fc=withholding_by_key.get(key,0); matched_withholding.add(key)
+        fx=rate_for(event["date"],True)
+        if not fx:issues.append(Issue("Review","Other Income FX",f"No supplied prior-month-end INR rate for interest dated {event['date']}.",event["source"]))
+        other_income_rows.append(["Interest income",event["date"],event["amount"],tax_fc,event["currency"],fx[1] if fx else None,fx[0] if fx else None,event["amount"]*fx[1] if fx else None,tax_fc*fx[1] if fx else None,"Foreign interest income — review Indian tax treatment",event["source"]])
+    for event in withholding_events:
+        key=(event["date"],event["symbol"])
+        if fy_start_date<=event["date"]<=fy_end and key not in matched_withholding:
+            issues.append(Issue("Review","Unmatched Tax Withholding",f"Withholding of {abs(event['amount']):.2f} USD has no dividend/interest row with the same date and symbol; review manually.",event["source"]))
+            fx=rate_for(event["date"],True)
+            other_income_rows.append(["Unmatched foreign tax withheld",event["date"],0,abs(event["amount"]),event["currency"],fx[1] if fx else None,fx[0] if fx else None,0,abs(event["amount"])*fx[1] if fx else None,"Do not claim without matching income/payment evidence",event["source"]])
+    if pdf_paths and fy_start_date<=fy_end and not dividend_events:
+        issues.append(Issue("Review","Dividend Extraction","No dividend activity rows were parsed within the selected financial year; verify PDF coverage and statement layout."))
+    if pdf_paths and fy_start_date<=fy_end and not interest_events:
+        issues.append(Issue("Review","Other Income Extraction","No interest-income activity rows were parsed within the selected financial year; verify PDF coverage and other income sources."))
+    for event in pdf_cash_events:
+        match=re.search(r"PDF page (\d+)",event["source"])
+        pdf_rows.append((event["source"].split(" | PDF page")[0],int(match.group(1)) if match else None,
+                         f"PARSED CASH ACTIVITY | {event['date']} | {event['kind']} | {event['symbol']} | {event['amount']:.2f} {event['currency']} | {event['description']} | {event['source']}","Parsed from statement text — verify"))
 
     fa=[]; cg=[]; reconciliation=[]; transactions=[]
     for lot in lots:
@@ -328,8 +412,9 @@ def make_output(*, fy_start: int, gl_paths: list[str], holding_paths: list[str],
         sym=item['symbol']; start=max(cy_start,item['acquired']); end=min(cy_end,item['sold'] or cy_end)
         candidates=[x for x in price_data.get(sym,[]) if start<=x[0]<=end]
         if candidates:
-            peak=max(candidates,key=lambda x:x[1]); pr=rate_for(peak[0])
+            peak=max(candidates,key=lambda x:x[1]); pr=rate_for(peak[0],preceding=True)
             item.update(peak_price=peak[1],peak_date=peak[0],peak_rate=pr[1] if pr else None,
+                        peak_rate_date=pr[0] if pr else None,
                         peak_inr=item['quantity']*peak[1]*pr[1] if pr else None)
         # Reconciliation against imported source calculations: USD cost/proceeds are source data,
         # but no source worksheet calculation values are copied into generated schedules.
@@ -378,6 +463,8 @@ def make_output(*, fy_start: int, gl_paths: list[str], holding_paths: list[str],
         ["Imported G&L sale lots",len(sale_lots),"From selected G&L Expanded workbook(s)"],
         ["Imported ByStatus candidate open lots",len(open_lots),"Reconstructed by acquisition date and checked against dated PDF balances"],
         ["Parsed dated PDF share balances",len(pdf_positions),"Compared with reconstructed holdings in Reconciliation"],
+        ["Dividend activity rows in FY",len(dividend_rows),"Extracted from selected PDF cash-flow statements"],
+        ["Other-income activity rows in FY",len(interest_events),"Interest-income rows extracted from PDF cash flow"],
         ["Stocks with market sheets",len(price_data),"Sheet selection is explicit"],
         ["Open review/error items",len(issues),"See Error Report; do not file without review"],
         ["Calculation status","DRAFT — REVIEW REQUIRED","Not legal or tax advice; classification and statutory rates require professional validation"],
@@ -388,15 +475,26 @@ def make_output(*, fy_start: int, gl_paths: list[str], holding_paths: list[str],
         fy_qty=x['quantity'] if not x['sold'] or x['sold']>fy_end else 0
         sale_or_close=x['sold'] if x['sold'] and x['sold']<=cy_end else (cy_end if x['closing_qty'] else None)
         fa_rows.append([x['symbol'],x['acquired'],x['opening_qty'],x['quantity'],x['acquisition_price'],x['acquisition_price_date'],x['acquisition_fx'],x['acquisition_fx_date'],x['acquisition_cost_usd'],x['acquisition_cost_inr'],x['cost_usd'],x['sold'],x['sale_shares'],x['sale_proceeds_usd'],x['sale_fx'],x['sale_fx_date'],x['sale_amount_inr'],x['closing_qty'],x['market_price'],x['market_date'],x['rate'],x['rate_date'],x['closing_inr'],sale_or_close,x['peak_price'],x['peak_date'],x['peak_rate'],x['peak_inr'],fy_qty,x['acquisition_cost_usd'] if fy_qty else 0,x['acquisition_cost_inr'] if fy_qty else 0,x['source']])
-    add_sheet("FA Valuation","SCHEDULE FA — CALENDAR YEAR HOLDINGS",fa_headers,fa_rows,f"Reporting period {cy_start} to {cy_end}; peak is the highest daily closing price while held (not intraday High). Prices/FX use supplied sheets; PDF statement share totals are cross-matched in Reconciliation.")
+    add_sheet("FA Valuation","SCHEDULE FA — CALENDAR YEAR HOLDINGS",fa_headers,fa_rows,f"Reporting period {cy_start} to {cy_end}; peak is the highest daily closing price while held (not intraday High). Peak-date FX uses the prior-month-end supplied rate; PDF statement share totals are cross-matched in Reconciliation.")
     add_sheet("Capital Gains","CAPITAL GAINS — INDEPENDENT INR WORKING",["Symbol","Date Acquired","Date Sold","Quantity","Cost Basis USD","Acquisition FX","FX Date","Cost INR","Proceeds USD","Sale FX","FX Date","Sale INR","Gain / (Loss) INR","Holding Days","Indicative Holding Period","Source Reference"],[[x[k] for k in ["symbol","acquired","sold","quantity","cost_usd","buy_rate","buy_rate_date","cost_inr","proceeds_usd","sale_rate","sale_rate_date","sale_inr","gain","holding_days","classification","source"]] for x in cg],f"Financial year {fy_start_date} to {fy_end}. FX follows the source workbook's preceding-month-end rule; verify it against the applicable statutory conversion rule.")
-    add_sheet("Dividend","DIVIDEND INCOME",["Issuer","Payment Date","Gross Dividend FC","Foreign Tax FC","Net Dividend FC","Currency","FX Rate","FX Date","Gross INR","Tax Withheld INR","Source Reference"],[],"No structured dividend input was supplied/mapped. Add dividend source mapping before relying on this empty schedule.")
-    add_sheet("Other Income","OTHER FOREIGN INCOME",["Income Type","Date","Gross FC","Tax Withheld FC","Currency","FX Rate","Gross INR","Tax INR","Classification / Review","Source Reference"],[],"No other-income records are automatically inferred from G&L sales. Review all PDF statements and add mapped income records.")
-    add_sheet("INR Working","INR CONVERSION AUDIT",["Purpose","Date / Value Date","Reference Date Used","USD/INR","Rate Source","Rate Sheet Row","Method"],[["Capital-gain transaction",x['acquired'],x['buy_rate_date'],x['buy_rate'],f"{Path(rate_path).name} | {rate_sheet}",None,rate_rule] for x in cg]+[["Capital-gain transaction",x['sold'],x['sale_rate_date'],x['sale_rate'],f"{Path(rate_path).name} | {rate_sheet}",None,rate_rule] for x in cg]+[["FA closing valuation",cy_end,x['rate_date'],x['rate'],f"{Path(rate_path).name} | {rate_sheet}",None,"On or before valuation date"] for x in fa if x['rate'] is not None],f"Selected rate workbook {Path(rate_path).name}; selected sheet {rate_sheet}; date column {rate_date_col}, rate column {rate_value_col}.")
+    add_sheet("Dividend","DIVIDEND INCOME",["Issuer","Payment / Activity Date","Gross Dividend FC","Foreign Tax Withheld FC","Net Dividend FC","Currency","FX Rate","FX Reference Date","Gross Dividend INR","Net Dividend INR","Tax Withheld INR","PDF Source Reference"],dividend_rows,"PDF cash-flow rows are extracted as reported; FX uses the prior-month-end rate selected from the supplied workbook. No tax rate is assumed.")
+    add_sheet("Other Income","OTHER FOREIGN INCOME",["Income Type","Date","Gross FC","Foreign Tax Withheld FC","Currency","FX Rate","FX Reference Date","Gross INR","Tax INR","Classification / Review","PDF Source Reference"],other_income_rows,"Interest Income and any unmatched withholding parsed from PDF cash-flow activity; confirm completeness, source and Indian tax treatment.")
+    fx_rows=[["Capital-gain acquisition",x['acquired'],x['buy_rate_date'],x['buy_rate'],f"{Path(rate_path).name} | {rate_sheet}",None,rate_rule] for x in cg]
+    fx_rows += [["Capital-gain sale",x['sold'],x['sale_rate_date'],x['sale_rate'],f"{Path(rate_path).name} | {rate_sheet}",None,rate_rule] for x in cg]
+    fx_rows += [["Dividend income",r[1],r[7],r[6],f"{Path(rate_path).name} | {rate_sheet}",None,"Prior month-end rate per source workbook method"] for r in dividend_rows]
+    fx_rows += [["Other income",r[1],r[6],r[5],f"{Path(rate_path).name} | {rate_sheet}",None,"Prior month-end rate per source workbook method"] for r in other_income_rows]
+    fx_rows += [["FA acquisition cost",x['acquired'],x['acquisition_fx_date'],x['acquisition_fx'],f"{Path(rate_path).name} | {rate_sheet}",None,rate_rule] for x in fa if x['acquisition_fx'] is not None]
+    fx_rows += [["FA sale consideration",x['sold'],x['sale_fx_date'],x['sale_fx'],f"{Path(rate_path).name} | {rate_sheet}",None,rate_rule] for x in fa if x['sale_fx'] is not None]
+    fx_rows += [["FA peak closing price",x.get('peak_date'),x.get('peak_rate_date'),x.get('peak_rate'),f"{Path(rate_path).name} | {rate_sheet}",None,"Prior month-end rate per source workbook method"] for x in fa if x.get('peak_rate') is not None]
+    fx_rows += [["FA closing valuation",cy_end,x['rate_date'],x['rate'],f"{Path(rate_path).name} | {rate_sheet}",None,"On or before valuation date"] for x in fa if x['rate'] is not None]
+    add_sheet("INR Working","INR CONVERSION AUDIT",["Purpose","Date / Value Date","Reference Date Used","USD/INR","Rate Source","Rate Sheet Row","Method"],fx_rows,f"Selected rate workbook {Path(rate_path).name}; selected sheet {rate_sheet}; date column {rate_date_col}, rate column {rate_value_col}. Peak, dividend and other-income conversions use the prior-month-end source-workbook method.")
     add_sheet("Stock Transactions","CONSOLIDATED STOCK TRANSACTIONS",["Symbol","Plan","Acquisition Date","Quantity","Adjusted Cost Basis FC","Sale Date","Sale Proceeds FC","Source Reference"],transactions,"Imported from selected transaction/G&L worksheets; original rows are traceable.")
-    add_sheet("PDF Extraction","PDF TEXT EXTRACTION — REVIEW REQUIRED",["PDF File","Page","Extracted Text","Status"],pdf_rows,"Text extraction only. Scanned pages are flagged for OCR/manual review; no extracted text is silently treated as a verified transaction.")
+    add_sheet("PDF Extraction","PDF TEXT & CASH-FLOW EXTRACTION",["PDF File","Page","Extracted Text / Parsed Activity","Status"],pdf_rows,"Statement page text is retained. Identified cash-flow activity rows are appended and used for Dividend/Other Income; verify all parsed rows. Scanned pages need OCR/manual review.")
     add_sheet("Reconciliation","SOURCE / CALCULATION RECONCILIATION",["Symbol","Date","Source Reference","Field","Original Value","Independent Value","Difference","Calculation / Review Note"],reconciliation,"The calculation sheet is not imported as a calculation source; supply it separately for a cell-by-cell formula audit.")
-    add_sheet("Tax Summary","TAX SUMMARY — REVIEW BEFORE FILING",["Item","Amount INR","Basis / Limitation"],[["Capital gains (computed from available in-year sales)",sum(x['gain'] or 0 for x in cg),"Excludes rows with missing rates; verify source statement completeness"],["Gross dividend",None,"Not populated—dividend source must be provided"],["Foreign tax credit",None,"Form 67 / Schedule TR reconciliation not calculated without tax/payment evidence"],["Tax liability",None,"Not calculated; tax rates and taxpayer facts require professional review"]],"No tax rate is assumed. Indian tax treatment and statutory conversion methodology must be confirmed for the selected AY.",False)
+    gross_dividend_inr=sum(r[8] or 0 for r in dividend_rows)
+    gross_other_income_inr=sum(r[7] or 0 for r in other_income_rows)
+    foreign_tax_inr=sum(r[10] or 0 for r in dividend_rows)+sum(r[8] or 0 for r in other_income_rows)
+    add_sheet("Tax Summary","TAX SUMMARY — REVIEW BEFORE FILING",["Item","Amount INR","Basis / Limitation"],[["Capital gains (computed from available in-year sales)",sum(x['gain'] or 0 for x in cg),"Excludes rows with missing rates; verify source statement completeness"],["Gross dividend income",gross_dividend_inr,"Extracted from PDF Qualified Dividend activity; validate payment dates and completeness"],["Gross other income (interest)",gross_other_income_inr,"Extracted from PDF Interest Income activity; tax classification requires review"],["Foreign tax withheld in source PDFs",foreign_tax_inr,"Source withholding only; not a computed/approved FTC claim"],["Foreign tax credit claim",None,"Form 67 / Schedule TR reconciliation not calculated without DTAA and tax-payment review"],["Tax liability",None,"Not calculated; tax rates and taxpayer facts require professional review"]],"No Indian tax rate or FTC eligibility is assumed. Confirm statutory treatment, conversion rules, Form 67 and applicable AY instructions.",False)
     add_sheet("Error Report","VALIDATION & ERROR REPORT",["Severity","Area","Issue","Source Reference"],[[x.severity,x.area,x.message,x.source] for x in issues] or [["Info","Validation","No automatic validation issues detected; human review still required.",""]],"Missing values are flagged, never replaced with invented rates or rates/tax assumptions.")
     # Helpful numeric formatting across date / rate tabs and obvious status colors.
     for ws in wb.worksheets:

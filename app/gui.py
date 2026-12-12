@@ -77,7 +77,7 @@ class TaxWorkingApp(tk.Tk):
         ttk.Label(self.map_inner,text="Select a stock workbook to load available worksheet names.",background="#ffffff",foreground="#8795a6").pack(anchor="w",pady=6)
         right=ttk.Frame(middle,style="Card.TFrame",padding=14);right.pack(side="left",fill="both",expand=True,padx=(8,0))
         ttk.Label(right,text="4  Transaction & statement files",style="Section.TLabel").pack(anchor="w")
-        ttk.Label(right,text="Use separate G&L sale exports and ByStatus Sellable holdings. Dated PDF share totals are parsed and reconciled to reconstructed lots; scanned pages are flagged.",background="#ffffff",foreground="#607086",wraplength=450).pack(anchor="w",pady=(5,6))
+        ttk.Label(right,text="Use separate G&L sale exports and ByStatus Sellable holdings. PDFs provide dated share-balance checks plus cash-flow dividend, withholding and interest rows; scanned pages are flagged.",background="#ffffff",foreground="#607086",wraplength=450).pack(anchor="w",pady=(5,6))
         buttons=ttk.Frame(right,style="Card.TFrame");buttons.pack(fill="x")
         ttk.Button(buttons,text="Add G&L sale workbook(s)",command=self._add_gl).pack(side="left")
         ttk.Button(buttons,text="Remove selected",command=self._remove_gl).pack(side="left",padx=6)

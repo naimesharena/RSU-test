@@ -3,7 +3,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 from openpyxl import Workbook, load_workbook
-from app.core import make_output, _extract_pdf_stock_positions, read_holding_files
+from app.core import make_output, _extract_pdf_stock_positions, _extract_pdf_cash_events, read_holding_files
 
 class CoreTests(unittest.TestCase):
     def test_pdf_positions_parse_statement_date_and_share_total(self):
@@ -15,6 +15,21 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(position[0]["symbol"],"QCOM")
         self.assertEqual(position[0]["date"].isoformat(),"2025-12-31")
         self.assertEqual(position[0]["shares"],152)
+
+    def test_pdf_activity_extracts_dividend_withholding_and_interest(self):
+        text="""CLIENT STATEMENT For the Period January 1- March31, 2025 Page 7 of 8
+CASH FLOW ACTIVITY BY DATE
+Activity Settlement
+Date Date Activity Type Description Comments Quantity Price Credits/(Debits)
+1/31 Interest Income MORGAN STANLEY BANK N.A. (Period 01/01-01/31) $0.01
+3/27 Qualified Dividend QUALCOMM INC 129.20
+3/27 Tax Withholding QUALCOMM INC (32.30)
+NET CREDITS/(DEBITS) $96.92"""
+        events=_extract_pdf_cash_events(text,"statement.pdf",7,["QCOM"])
+        self.assertEqual([e["kind"] for e in events],["interest","dividend","withholding"])
+        self.assertEqual([e["amount"] for e in events],[0.01,129.20,-32.30])
+        self.assertTrue(all(e["date"].year==2025 for e in events))
+        self.assertEqual(events[1]["symbol"],"QCOM")
 
     def test_by_status_sellable_lot_import(self):
         with tempfile.TemporaryDirectory() as d:
@@ -50,6 +65,7 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(out["FA Valuation"]["Q4"].value,13120) # sale proceeds × prior month-end FX
             self.assertEqual(out["FA Valuation"]["W4"].value,0) # sold before calendar year-end
             self.assertEqual(out["FA Valuation"]["Y4"].value,50) # highest closing price, not intraday high
+            self.assertEqual(out["FA Valuation"]["AA4"].value,80) # preceding-month-end FX for the peak date
             out.close()
 
 if __name__=="__main__":unittest.main()
