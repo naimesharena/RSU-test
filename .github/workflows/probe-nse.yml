@@ -18,77 +18,48 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install requests beautifulsoup4 -q
-      - name: Drive NSE custom date range
+      - name: Find the rbi-reference-rate-stats endpoint in NSE JS
         run: |
           python - <<'PY' > probe-nse.txt 2>&1 || true
           import requests, re
-          from bs4 import BeautifulSoup
 
           s = requests.Session()
-          s.headers.update({
-              "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                            "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-              "Accept": "text/html,application/json,*/*",
-              "Referer": "https://www.nseindia.in/report-detail/rbi-reference-rate-statistics",
-          })
+          s.headers.update({"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/124.0 Safari/537.36"})
           PAGE = "https://www.nseindia.in/report-detail/rbi-reference-rate-statistics"
+          html = s.get(PAGE, timeout=40).text
 
-          def report(html, label):
-              soup = BeautifulSoup(html, "html.parser")
-              txt = " ".join(soup.get_text(" ").split())
-              m = re.search(r"Data for Reference rate-FBIL from ([\d\-]+) to ([\d\-]+)", txt)
-              rows = re.findall(r"(\d{2}-[A-Za-z]{3}-\d{4})\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)", txt)
-              print(f"\n== {label}")
-              print(f"   header: {m.groups() if m else 'not found'} | data rows: {len(rows)}")
-              if rows:
-                  print(f"   first: {rows[0]}  last: {rows[-1]}")
-              return rows
-
-          base = s.get(PAGE, timeout=40)
-          print("base page:", base.status_code, len(base.text))
-          report(base.text, "default")
-
-          # inline js hints about csv / query building
-          for kw in ("csv", "Download", "fromDate", "txtFromDate", "startDate"):
-              for mm in list(re.finditer(kw, base.text, re.I))[:2]:
-                  print(f"  [{kw}]", " ".join(base.text[max(0,mm.start()-120):mm.start()+180].split())[:260])
-
-          soup = BeautifulSoup(base.text, "html.parser")
-          print("\nform fields:")
-          for f in soup.find_all("form"):
-              print("  form action:", f.get("action"), "method:", f.get("method"))
-          for inp in soup.find_all(["input", "select", "button"]):
-              if inp.get("id") or inp.get("name"):
-                  print(f"   {inp.name:8} id={inp.get('id')} name={inp.get('name')} type={inp.get('type')} value={str(inp.get('value'))[:30]}")
-
-          # 1) try GET with query params
-          for params in (
-              {"from": "01-01-2019", "to": "31-12-2019"},
-              {"fromDate": "01-01-2019", "toDate": "31-12-2019"},
-              {"txtFromDate": "01-01-2019", "txtToDate": "31-12-2019"},
-              {"startDate": "01-01-2019", "endDate": "31-12-2019"},
-          ):
+          js = sorted(set(re.findall(r'src="([^"]+\.js[^"]*)"', html)))
+          print("js files:", len(js))
+          for src in js:
+              url = src if src.startswith("http") else "https://www.nseindia.in" + ("/" + src.lstrip("/"))
               try:
-                  r = s.get(PAGE, params=params, timeout=60)
-                  rows = report(r.text, f"GET {params}")
-                  if rows and any("-2019" in x[0] for x in rows):
-                      print("   *** 2019 DATA RETURNED BY GET ***")
+                  j = s.get(url, timeout=60).text
               except Exception as e:
-                  print(f"   GET {params} failed: {type(e).__name__}")
+                  continue
+              if "rbi-reference-rate-stats" in j or "HistRBIReferenceRate" in j:
+                  print(f"\n===== HIT in {src}")
+                  for kw in ("rbi-reference-rate-stats", "HistRBIReferenceRate", "historical-fromDate"):
+                      for m in list(re.finditer(re.escape(kw), j))[:3]:
+                          print(f"  [{kw}] ...{j[max(0,m.start()-400):m.start()+400]}...")
+                          print("  ---")
 
-          # 2) try POST
-          for data in (
-              {"fromDate": "01-01-2019", "toDate": "31-12-2019"},
-              {"txtFromDate": "01-01-2019", "txtToDate": "31-12-2019", "btnSubmit": "GO"},
-              {"startDate": "01-01-2019", "endDate": "31-12-2019", "type": "custom"},
-          ):
-              try:
-                  r = s.post(PAGE, data=data, timeout=60)
-                  rows = report(r.text, f"POST {data}")
-                  if rows and any("-2019" in x[0] for x in rows):
-                      print("   *** 2019 DATA RETURNED BY POST ***")
-              except Exception as e:
-                  print(f"   POST {data} failed: {type(e).__name__}")
+          print("\n\n=== probing api names ===")
+          names = ["rbi-reference-rate-stats", "rbi-reference-rate", "reference-rate-stats",
+                   "historical/rbi-reference-rate-stats"]
+          for n in names:
+              for q in ("?fromDate=01-01-2019&toDate=31-12-2019", "?from=01-01-2019&to=31-12-2019", ""):
+                  for host in ("https://www.nseindia.in", "https://www.nseindia.com"):
+                      try:
+                          r = s.get(f"{host}/api/{n}{q}", timeout=40,
+                                    headers={"Accept": "application/json", "Referer": PAGE})
+                          ct = r.headers.get("Content-Type", "")
+                          if r.status_code == 200 and ("json" in ct or r.text.strip()[:1] in "{["):
+                              print(f"\n  *** {n}{q} @ {host.split('//')[1]}: {r.status_code} {len(r.text)} {ct}")
+                              print("     ", r.text[:800])
+                          elif r.status_code != 404:
+                              print(f"  {n}{q} @ {host.split('//')[1]}: {r.status_code} {len(r.text)} {ct}")
+                      except Exception:
+                          pass
           PY
           cat probe-nse.txt
       - name: Publish
@@ -96,5 +67,5 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add probe-nse.txt
-          git diff --cached --quiet || git commit -m "chore: NSE custom range probe [skip ci]"
+          git diff --cached --quiet || git commit -m "chore: NSE js endpoint probe [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME}"
