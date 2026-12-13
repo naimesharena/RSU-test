@@ -1,0 +1,14 @@
+pages: 1 | size: 595x842
+source: https://sbi.bank.in/documents/16012/1400784/FOREX_CARD_RATES.pdf
+detected date stamp: ('11', '12', '2026')
+header-ish words found: 27
+tables: 1
+  table 0: 32 rows, column counts [10]
+    ['CARD RATES FOR TRANSACTIONS BETWEEN Rs. 10 LAKHS AND Rs. 20 LAKHS. (To be used as reference rates)', '', '', '', '', '', '', '', '', '']
+    ['CURRENCY', '', 'TT BUY', 'TT SELL', 'BILL BUY', 'BILL SELL', 'FOREX TRAVEL CARD BUY', 'FOREX TRAVEL CARD SELL', 'CN BUY', 'CN SELL']
+    ['UNITED STATES DOLLAR', 'USD/INR', '92', '92.85', '91.93', '93.02', '91.93', '93.02', '90.85', '93.35']
+numeric x-right-edge clusters: 9 -> [217.0, 257.8, 297.6, 338.6, 394.2, 431.1, 449.6, 491.2, 550.4]
+parsed currency rows: 23
+  USD: [92.0, 92.85, 91.93, 93.02, 91.93, 93.02, 90.85, 93.35]
+  EUR: [98.84, 101.43, 98.76, 101.61, 98.76, 101.61, 97.35, 102.0]
+  BDT: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.58, 0.78]
