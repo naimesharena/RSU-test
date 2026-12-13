@@ -1,0 +1,31 @@
+name: run-nse-dryrun (temporary)
+
+on:
+  push:
+    paths:
+      - ".github/workflows/run-nse-dryrun.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  dry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r scripts/requirements.txt
+      - name: Dry run the NSE gap fill
+        run: |
+          python scripts/fetch_nse_gap.py --dry-run --from 2018-07-25 --to 2022-04-11 > nse-dryrun.txt 2>&1 || true
+          tail -45 nse-dryrun.txt
+      - name: Publish
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add nse-dryrun.txt
+          git diff --cached --quiet || git commit -m "chore: NSE gap dry run [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
