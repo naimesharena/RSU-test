@@ -41,7 +41,7 @@ PRIMARY_URL = "https://sbi.bank.in/documents/16012/1400784/FOREX_CARD_RATES.pdf"
 FALLBACK_URL = "https://www.sbi.co.in/documents/16012/1400784/FOREX_CARD_RATES.pdf"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-HISTORY_DIR = REPO_ROOT / "data" / "history"      # per-currency workbooks
+HISTORY_DIR = REPO_ROOT / "data" / "SBI-TT-rate"  # per-currency workbooks
 PDF_ROOT = REPO_ROOT / "data" / "pdf"              # pdf/<YYYY>/<MM>/<YYYY-MM-DD>.pdf
 CSV_PATH = REPO_ROOT / "data" / "sbi_forex_card_rates.csv"
 
@@ -52,7 +52,7 @@ def pdf_path_for(card_date: dt.date) -> Path:
 
 
 def workbook_path_for(currency: str) -> Path:
-    """data/history/<CCC>.xlsx — one workbook per currency."""
+    """data/SBI-TT-rate/<CCC>.xlsx — one workbook per currency."""
     return HISTORY_DIR / f"{currency.upper()}.xlsx"
 
 CSV_COLUMNS = [
@@ -582,7 +582,7 @@ COLUMNS = [
 
 
 def _write_currency_workbook(code: str, rows: list[dict], *, unit: int) -> Path:
-    """Write data/history/<CODE>.xlsx for one currency."""
+    """Write data/SBI-TT-rate/<CODE>.xlsx for one currency."""
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
@@ -651,7 +651,7 @@ def _write_currency_workbook(code: str, rows: list[dict], *, unit: int) -> Path:
 
 def build_workbooks(history: list[dict] | None = None,
                     only: set[str] | None = None) -> list[Path]:
-    """Rebuild one workbook per currency under data/history/.
+    """Rebuild one workbook per currency under data/SBI-TT-rate/.
 
     `only` limits the rebuild to those currencies (used for the currency that a
     particular card updated); with no argument every currency is rebuilt.
@@ -690,7 +690,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--inspect", action="store_true",
                     help="print how the live PDF's columns are detected, then exit")
     ap.add_argument("--rebuild", action="store_true",
-                    help="rebuild every workbook in data/history from the CSV, no download")
+                    help="rebuild every workbook in data/SBI-TT-rate from the CSV, no download")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
 

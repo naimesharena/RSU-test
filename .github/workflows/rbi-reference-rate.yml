@@ -2,7 +2,7 @@ name: RBI reference rate (daily)
 
 # Downloads the RBI Reference Rate Archive table (computed by FBIL, republished
 # by RBI), appends new days to data/rbi_reference_rate.csv, rebuilds the
-# per-currency workbooks in data/reference-rate/ and saves the official page as
+# per-currency workbooks in data/RBI-reference-rate/ and saves the official page as
 # proof under data/pdf/<YYYY>/<MM>/.
 #
 # RBI publishes once per Mumbai business day at about 13:30 IST (08:00 UTC) and
@@ -58,7 +58,7 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add -A data/reference-rate data/rbi_reference_rate.csv data/pdf
+          git add -A data/RBI-reference-rate data/rbi_reference_rate.csv data/pdf
 
           if git diff --cached --quiet; then
             echo "No new RBI reference rates — nothing to commit."

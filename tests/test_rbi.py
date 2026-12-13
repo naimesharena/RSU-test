@@ -99,7 +99,7 @@ def test_accepts_historical_rupee_levels():
 
 def test_workbook_and_page_paths():
     assert workbook_path_for("usd").name == "USD.xlsx"
-    assert workbook_path_for("jpy").parent.name == "reference-rate"
+    assert workbook_path_for("jpy").parent.name == "RBI-reference-rate"
     p = page_path_for(dt.date(2026, 12, 11))
     assert p.parts[-3:] == ("2026", "12", "rbi-2026-12-11.html")
 

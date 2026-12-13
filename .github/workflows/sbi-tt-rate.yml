@@ -2,7 +2,8 @@ name: SBI TT rate (daily)
 
 # Downloads SBI's official FOREX CARD RATES PDF, appends the day's TT / bill /
 # card / currency-note rates to data/sbi_forex_card_rates.csv and rebuilds
-# data/SBI_TT_Rates.xlsx, then commits both back to this repository.
+# the per-currency workbooks in data/SBI-TT-rate/ and the dated PDF under
+# data/pdf/<YYYY>/<MM>/, then commits everything back to this repository.
 #
 # SBI publishes one card per business day and revises it during the day, so we
 # run twice on weekdays (SBI's timestamps are IST = UTC+5:30):
@@ -62,7 +63,7 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add -A data/history data/pdf data/sbi_forex_card_rates.csv
+          git add -A data/SBI-TT-rate data/pdf data/sbi_forex_card_rates.csv
 
           if git diff --cached --quiet && [ "${{ inputs.force }}" != "true" ]; then
             echo "No new SBI card since the last run — nothing to commit."

@@ -84,7 +84,7 @@ def test_workbook_path_is_per_currency():
     from fetch_sbi_tt_rate import workbook_path_for
 
     assert workbook_path_for("usd").name == "USD.xlsx"
-    assert workbook_path_for("jpy").parent.name == "history"
+    assert workbook_path_for("jpy").parent.name == "SBI-TT-rate"
 
 
 # --------------------------------------------------------------------------- #

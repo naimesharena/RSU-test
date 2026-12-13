@@ -338,7 +338,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Added {added} rows from NSE to {CSV_PATH.relative_to(REPO_ROOT)}")
     else:
         print("No new rows — the gap is already filled.")
-    print(f"Workbooks: {len(written)} in data/reference-rate/")
+    print(f"Workbooks: {len(written)} in data/RBI-reference-rate/")
     return 0
 
 

@@ -20,7 +20,7 @@ Reference rates differ from the SBI card rates in `fetch_sbi_tt_rate.py`:
 
 Outputs
 -------
-data/reference-rate/<CCC>.xlsx        one workbook per currency
+data/RBI-reference-rate/<CCC>.xlsx    one workbook per currency
 data/rbi_reference_rate.csv           tidy history: one row per currency per day
 data/pdf/<YYYY>/<MM>/rbi-<date>.html  saved official page, as proof
 
@@ -49,7 +49,7 @@ ARCHIVE_URL = "https://www.rbi.org.in/Scripts/ReferenceRateArchive.aspx"
 FBIL_NOTE = "Computed by FBIL and republished by RBI (Reference Rate Archive)"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-HISTORY_DIR = REPO_ROOT / "data" / "reference-rate"
+HISTORY_DIR = REPO_ROOT / "data" / "RBI-reference-rate"
 PDF_ROOT = REPO_ROOT / "data" / "pdf"
 CSV_PATH = REPO_ROOT / "data" / "rbi_reference_rate.csv"
 

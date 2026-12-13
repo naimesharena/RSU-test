@@ -8,7 +8,7 @@ sheets in the calculation workbook.
 
 ## Two rate sources, kept apart on purpose
 
-| | **SBI TT rate** (`data/history/`) | **RBI reference rate** (`data/reference-rate/`) |
+| | **SBI TT rate** (`data/SBI-TT-rate/`) | **RBI reference rate** (`data/RBI-reference-rate/`) |
 | --- | --- | --- |
 | What it is | Card rate SBI actually quotes, with buy/sell sides | Once-a-day mid-rate |
 | Cover | ~30 currencies | USD, GBP, EUR, JPY, AED, IDR, RUB |
@@ -35,7 +35,7 @@ uses to convert foreign salary, RSU perquisites, dividends and capital gains.**
 
 | Path | What it is |
 | --- | --- |
-| `data/history/<CCC>.xlsx` | **One workbook per currency** (30 files: `USD.xlsx`, `EUR.xlsx`, `GBP.xlsx`, …). Each has a `<CCC>` sheet and an `About` sheet |
+| `data/SBI-TT-rate/<CCC>.xlsx` | **One workbook per currency** (30 files: `USD.xlsx`, `EUR.xlsx`, `GBP.xlsx`, …). Each has a `<CCC>` sheet and an `About` sheet |
 | `data/pdf/<YYYY>/<MM>/<YYYY-MM-DD>.pdf` | The original SBI PDF, filed by year → month → card date |
 | `data/sbi_forex_card_rates.csv` | Tidy history, one row per currency per card — the single source the workbooks are built from |
 
@@ -140,7 +140,7 @@ quoted unit comes from (**JPY per 100**, **IDR per 10,000**).
 
 | Path | What it is |
 | --- | --- |
-| `data/reference-rate/<CCC>.xlsx` | One workbook per currency: `DATE`, `RBI REFERENCE RATE`, `UNIT (FC)`, `RATE PER 1 FC` |
+| `data/RBI-reference-rate/<CCC>.xlsx` | One workbook per currency: `DATE`, `RBI REFERENCE RATE`, `UNIT (FC)`, `RATE PER 1 FC` |
 | `data/rbi_reference_rate.csv` | Tidy history, one row per currency per day, with a `source` column (`rbi` or `nse`) |
 | `data/pdf/<YYYY>/<MM>/rbi-<date>.html` | The official archive page for that date, kept as proof |
 
@@ -225,8 +225,8 @@ Point a lookup at the per-currency workbook — for example the USD TT BUY rate 
 given date:
 
 ```excel
-=INDEX('/path/data/history/USD.xlsx'!C:C,
-       MATCH(DATE(2026,5,31), '/path/data/history/USD.xlsx'!A:A, 1))
+=INDEX('/path/data/SBI-TT-rate/USD.xlsx'!C:C,
+       MATCH(DATE(2026,5,31), '/path/data/SBI-TT-rate/USD.xlsx'!A:A, 1))
 ```
 
 `MATCH(...,1)` finds the latest card on or before the date, which is the correct
