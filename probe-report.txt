@@ -1,16 +1,13 @@
 
-===== POST DD/MM/YYYY 01/11/2026..30/11/2026 -> 200 96713 bytes
-tables: 3
-  table 0: 3 rows | Search Reference Rate Select the Option All USD GBP EUR JPY AED IDR RUB From Date To Date
-      ['Search Reference Rate']
-      ['Select the Option', 'All \r\n                                \xa0\xa0\xa0\xa0\r\n                              USD \r\n                                \xa0\xa0\xa0\xa0\r\n                              GBP \r\n                                \xa0\xa0\xa0\xa0\r\n                              EUR \r\n                                \xa0\xa0\xa0\xa0\r\n                              JPY \r\n                                \xa0\xa0\xa0\xa0\r\n                              AED \r\n                                \xa0\xa0\xa0\xa0\r\n                              IDR \r\n                                 \xa0\xa0\xa0\xa0\r\n                              RUB']
-      ['From Date \n \n \n \n \r\n                                        To Date', '']
-  table 2: 20 rows | Date USD (INR / 1 USD) GBP (INR / 1 GBP) EUR (INR / 1 EUR) JPY (INR / 100 JPY) AED (INR / 1 AED) IDR (INR / 10000 IDR) RUB (INR / 1 RUB) 30/11/2026 92.5699 121.0743 101.0391 57.9700 25.2029 50.3179 1.1236 27/11/2026 92.9139 121.9563 102.0086 58.3200 25.2967 50.5790 1.1297 26/11/2026 92.4799 121.1511 101.3897 58.0800 25.1786 50.2756 1.1230 25/11/2026 92.4895 120.9670 101.1280 58.0000 25.1818 50.542
-      ['Date', 'USD (INR / 1 USD)', 'GBP (INR / 1 GBP)', 'EUR (INR / 1 EUR)', 'JPY (INR / 100 JPY)', 'AED (INR / 1 AED)', 'IDR (INR / 10000 IDR)', 'RUB (INR / 1 RUB)']
-      ['30/11/2026', '92.5699', '121.0743', '101.0391', '57.9700', '25.2029', '50.3179', '1.1236']
-      ['27/11/2026', '92.9139', '121.9563', '102.0086', '58.3200', '25.2967', '50.5790', '1.1297']
-      ['26/11/2026', '92.4799', '121.1511', '101.3897', '58.0800', '25.1786', '50.2756', '1.1230']
-      ['25/11/2026', '92.4895', '120.9670', '101.1280', '58.0000', '25.1818', '50.5424', '1.1229']
-      ['23/11/2026', '92.7968', '121.7905', '102.0403', '58.3900', '25.2656', '51.0000', '1.1323']
-  export-ish actions:
-      ('Excel', "javascript:__doPostBack('lnkDownloadExcel','')", "return confirm('Are you sure you want to download this document?');")
+== ONE MONTH 01/10/2026..31/10/2026: status 200, 20 data rows, first ['30/10/2026'], last ['01/10/2026']
+   hint: 08.6151 60.6700 26.1356 53.4597 1.1515 Top Back to previous page More Links Bank Holidays Banking Glossary Citizen's Charter Complaints Cont
+
+== TWO MONTHS 01/09/2026..31/10/2026: status 200, 41 data rows, first ['30/10/2026'], last ['01/09/2026']
+   hint: .4311 110.0694 59.3100 25.8298 53.5003 Top Back to previous page More Links Bank Holidays Banking Glossary Citizen's Charter Complaints Cont
+
+== ONE YEAR 01/01/2026..31/12/2026: status 200, 228 data rows, first ['11/12/2026'], last ['01/01/2026']
+   hint: 2026 89.9792 121.2476 105.6915 57.4200 Top Back to previous page More Links Bank Holidays Banking Glossary Citizen's Charter Complaints Cont
+
+== EXCEL EXPORT: status 200, content-type application/vnd.ms-excel, 194 bytes
+   disposition: attachment;filename="BankWise.xls"
+   magic: b'<style> '
