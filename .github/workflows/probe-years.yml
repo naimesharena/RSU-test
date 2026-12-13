@@ -1,0 +1,56 @@
+name: probe-years (temporary)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/probe-years.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r scripts/requirements.txt
+      - name: Probe archive depth
+        run: |
+          python - <<'PY' > probe-years.txt 2>&1
+          import datetime as dt, time, sys
+          sys.path.insert(0, "scripts")
+          from fetch_rbi_reference_rate import fetch_range
+
+          for start in (1998, 2000, 2003, 2005):
+              try:
+                  t0 = time.time()
+                  rows, _ = fetch_range(dt.date(start, 1, 1), dt.date(start, 12, 31))
+                  print(f"{start}: {len(rows)} rows, "
+                          f"{min(d for d,_ in rows)} .. {max(d for d,_ in rows)}, "
+                          f"{time.time()-t0:.1f}s")
+              except Exception as exc:
+                  print(f"{start}: FAILED {type(exc).__name__}: {exc}")
+
+          # a single huge range: how much does the archive return?
+          for label, a, b in [("10 years", dt.date(2016,1,1), dt.date(2025,12,31)),
+                              ("24 years", dt.date(2003,1,1), dt.date(2026,12,11))]:
+              try:
+                  t0 = time.time()
+                  rows, html = fetch_range(a, b)
+                  print(f"{label}: {len(rows)} rows, {len(html)//1024} KB, {time.time()-t0:.1f}s, "
+                          f"{min(d for d,_ in rows)} .. {max(d for d,_ in rows)}")
+              except Exception as exc:
+                  print(f"{label}: FAILED {type(exc).__name__}: {exc}")
+          PY
+          cat probe-years.txt
+      - name: Publish
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add probe-years.txt
+          git diff --cached --quiet || git commit -m "chore: archive depth probe [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
