@@ -14,34 +14,41 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Probe candidate RBI / FBIL endpoints
+      - name: Probe RBI archive form
         run: |
-          {
-            echo "== probe run: $(date -u +%FT%TZ) =="
-            probe () {
-              echo
-              echo "---- $1"
-              code=$(curl -sS -L -o /tmp/body -w "%{http_code}" --max-time 25 \
-                -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36" \
-                -H "Accept: */*" "$1" 2>/tmp/err) || code="ERR"
-              echo "status: $code  bytes: $(wc -c < /tmp/body 2>/dev/null || echo 0)"
-              head -c 400 /tmp/err 2>/dev/null
-              echo "--- first 1500 bytes:"
-              head -c 1500 /tmp/body 2>/dev/null
-              echo
-            }
-            probe "https://www.fbil.org.in/wasdm/refrates/fetchfiltered"
-            probe "https://www.fbil.org.in/wasdm/refrates/fetchfiltered?refDate=13-12-2026"
-            probe "https://www.fbil.org.in/wasdm/refrates/fetchfiltered?refDate=2026-12-11"
-            probe "https://www.rbi.org.in/Scripts/ReferenceRateArchive.aspx"
-            probe "https://www.rbi.org.in/Scripts/BS_ViewReferenceRate.aspx"
-            probe "https://m.rbi.org.in/Scripts/ReferenceRateArchive.aspx"
-          } > probe-report.txt 2>&1
-          wc -l probe-report.txt
-      - name: Publish probe report
+          pip install requests -q
+          python - <<'PY' > probe-report.txt 2>&1
+          import re, requests
+          s = requests.Session()
+          s.headers.update({"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/124.0 Safari/537.36",
+                            "Accept": "text/html,*/*"})
+          url = "https://www.rbi.org.in/Scripts/ReferenceRateArchive.aspx"
+          r = s.get(url, timeout=30)
+          print("GET", r.status_code, len(r.text))
+          html = r.text
+          print("\n== inputs ==")
+          for m in re.finditer(r"<input[^>]*>", html, re.I):
+              tag = m.group(0)
+              name = re.search(r'name="([^"]+)"', tag)
+              typ = re.search(r'type="([^"]+)"', tag)
+              val = re.search(r'value="([^"]*)"', tag)
+              if name:
+                  print(f"  {typ.group(1) if typ else '?':10} {name.group(1):28} {(val.group(1)[:30] if val else '')}")
+          print("\n== selects ==")
+          for m in re.finditer(r"<select[^>]*name=\"([^\"]+)\"[^>]*>(.*?)</select>", html, re.I | re.S):
+              opts = re.findall(r'<option[^>]*value="([^"]*)"[^>]*>([^<]*)', m.group(2))
+              print(f"  {m.group(1)}: {len(opts)} opts -> {opts[:5]} ... {opts[-2:]}")
+          print("\n== tables ==")
+          for i, t in enumerate(re.findall(r"<table[^>]*>(.*?)</table>", html, re.I | re.S)):
+              text = re.sub(r"<[^>]+>", " ", t)
+              text = re.sub(r"\s+", " ", text).strip()
+              print(f"  table {i}: {text[:250]}")
+          PY
+          cat probe-report.txt
+      - name: Publish
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add probe-report.txt
-          git diff --cached --quiet || git commit -m "chore: RBI endpoint probe [skip ci]"
+          git diff --cached --quiet || git commit -m "chore: RBI form probe [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME}"
