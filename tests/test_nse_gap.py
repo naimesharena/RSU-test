@@ -61,7 +61,7 @@ def test_to_rows_skips_blank_fields():
 
 def test_outlier_guard_drops_impossible_jump():
     """NSE carries corrupt rows (03-Jan-2022 USD 82.83 vs a true ~74.5)."""
-    history = [{"rate_date": "2022-01-03", "currency": "USD", "rate": "74.5",
+    history = [{"rate_date": "2022-01-02", "currency": "USD", "rate": "74.5",
                 "source": "nse"}]
     rows = [
         (dt.date(2022, 1, 3), {"USD": (82.8375, 1)}),
@@ -92,3 +92,25 @@ def test_overlap_check_matches_rbi_exactly():
     matched, mismatched, notes = check_overlap(rows, history)
     assert (matched, mismatched) == (1, 1)
     assert "2022-06-02" in notes[0]
+
+
+def test_outlier_guard_is_chronological_not_seeded_from_latest():
+    """A historical fill must compare against the rate before the gap, not 2026."""
+    history = [
+        {"rate_date": "2018-07-24", "currency": "USD", "rate": "68.80", "source": "rbi"},
+        {"rate_date": "2026-12-11", "currency": "USD", "rate": "92.70", "source": "rbi"},
+    ]
+    rows = [
+        (dt.date(2018, 7, 25), {"USD": (68.8028, 1)}),
+        (dt.date(2018, 7, 26), {"USD": (68.7017, 1)}),
+    ]
+    kept, dropped = drop_outliers(rows, history)
+    assert len(kept) == 2 and not dropped
+
+
+def test_outlier_guard_still_catches_a_corrupt_row_inside_the_gap():
+    history = [{"rate_date": "2022-01-02", "currency": "USD", "rate": "74.40",
+                "source": "rbi"}]
+    rows = [(dt.date(2022, 1, 3), {"USD": (82.8375, 1)})]
+    kept, dropped = drop_outliers(rows, history)
+    assert not kept and len(dropped) == 1

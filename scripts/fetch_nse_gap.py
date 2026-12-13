@@ -152,24 +152,40 @@ def check_overlap(rows, history) -> tuple[int, int, list[str]]:
     return matched, mismatched, notes
 
 
-def drop_outliers(rows, history):
-    """Remove impossible jumps, comparing against the last known good rate."""
-    last = {}
+def drop_outliers(rows, history, *, before: dt.date | None = None):
+    """Remove impossible jumps, comparing against the previous good rate.
+
+    The comparison is chronological: `last` is seeded from history **earlier
+    than** the first row being imported, then advanced row by row. Seeding from
+    the newest stored rate instead would compare 2018 against 2026 and reject
+    every genuine historical value.
+    """
+    if before is None and rows:
+        before = rows[0][0]
+
+    last: dict[str, tuple[dt.date, float]] = {}
     for r in sorted(history, key=lambda x: x["rate_date"]):
-        if r.get("source", "rbi") in ("rbi", "nse"):
-            last[r["currency"]] = float(r["rate"])
+        if r.get("source", "rbi") not in ("rbi", "nse"):
+            continue
+        day = dt.date.fromisoformat(r["rate_date"])
+        if before is not None and day >= before:
+            continue
+        # keep the latest rate on or before the cut-off for each currency
+        if r["currency"] not in last or day >= last[r["currency"]][0]:
+            last[r["currency"]] = (day, float(r["rate"]))
 
     kept, dropped = [], []
-    for day, values in rows:
+    for day, values in sorted(rows, key=lambda r: r[0]):
         clean = {}
         for code, (rate, unit) in values.items():
             prev = last.get(code)
-            if prev and prev > 0 and abs(rate / prev - 1) > MAX_DAILY_MOVE:
-                dropped.append(f"{day} {code}: {rate} (previous {prev})")
+            prev_rate = prev[1] if prev else None
+            if prev_rate and prev_rate > 0 and abs(rate / prev_rate - 1) > MAX_DAILY_MOVE:
+                dropped.append(f"{day} {code}: {rate} (previous {prev_rate} on {prev[0]})")
                 continue
             clean[code] = (rate, unit)
         for code, (rate, _) in clean.items():
-            last[code] = rate
+            last[code] = (day, rate)
         if clean:
             kept.append((day, clean))
     return kept, dropped
