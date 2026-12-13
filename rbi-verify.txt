@@ -1,0 +1,16 @@
+== dry run ==
+RBI reference rate: requesting 2026-11-03 .. 2026-12-13
+  official rows returned: 27 (2026-11-03 to 2026-12-11)
+  currencies: AED, EUR, GBP, IDR, JPY, RUB, USD
+  2026-12-11 USD: 92.7024  (INR per 1)
+  2026-12-11 EUR: 99.885  (INR per 1)
+  2026-12-11 GBP: 119.659  (INR per 1)
+  2026-12-11 JPY: 57.38  (INR per 100)
+Dry run: nothing written.
+
+== backfill sample: Jan 2026 ==
+RBI reference rate: requesting 2026-01-01 .. 2026-12-13
+  official rows returned: 228 (2026-01-01 to 2026-12-11)
+  currencies: AED, EUR, GBP, IDR, JPY, RUB, USD
+  2026-12-11 USD: 92.7024  (INR per 1)
+  2026-12-11 EUR: 99.885  (INR per 1)
