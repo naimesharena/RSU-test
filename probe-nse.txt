@@ -1,0 +1,38 @@
+page: 200 317078
+
+/api/ paths in page: []
+  [rbi-reference] content="ozKdXdMsYpDsSgPpIM8Tc-uhBk-b_Sd1TEr6s6SZYHk" /> <link rel="canonical" href="/report-detail/rbi-reference-rate-statistics" /> <link rel="alternate" href="android-app://XXX" /> <link rel="alternate" hreflang="x-default" href="https
+  [reference-rate] ent="ozKdXdMsYpDsSgPpIM8Tc-uhBk-b_Sd1TEr6s6SZYHk" /> <link rel="canonical" href="/report-detail/rbi-reference-rate-statistics" /> <link rel="alternate" href="android-app://XXX" /> <link rel="alternate" hreflang="x-default" href="https://w
+  [rbireference] <div class="tab-pane tabContainer fade show active" id="rbiReferenceRate" role="tabpanel"> <div class="tab-content p-0">
+
+js files: 28
+
+=== candidate endpoints ===
+
+--- /api/rbi-reference-rate?from=01-01-2019&to=31-12-2019 @ www.nseindia.in: 404 302725 text/html; charset=utf-8
+
+--- /api/rbi-reference-rate?from=01-01-2019&to=31-12-2019 @ www.nseindia.com: 404 302725 text/html; charset=utf-8
+
+--- /api/reference-rate-statistics?from=01-01-2019&to=31-12-2019 @ www.nseindia.in: 404 302725 text/html; charset=utf-8
+
+--- /api/reference-rate-statistics?from=01-01-2019&to=31-12-2019 @ www.nseindia.com: 404 302725 text/html; charset=utf-8
+
+--- /api/rbi-reference-rate-statistics?from=01-01-2019&to=31-12-2019 @ www.nseindia.in: 404 302725 text/html; charset=utf-8
+
+--- /api/rbi-reference-rate-statistics?from=01-01-2019&to=31-12-2019 @ www.nseindia.com: 404 302725 text/html; charset=utf-8
+
+--- /api/rbi-reference-rate?startDate=01-01-2019&endDate=31-12-2019 @ www.nseindia.in: 404 302725 text/html; charset=utf-8
+
+--- /api/rbi-reference-rate?startDate=01-01-2019&endDate=31-12-2019 @ www.nseindia.com: 404 302725 text/html; charset=utf-8
+
+--- /api/report/rbi-reference-rate?from=01-01-2019&to=31-12-2019 @ www.nseindia.in: 404 302725 text/html; charset=utf-8
+
+--- /api/report/rbi-reference-rate?from=01-01-2019&to=31-12-2019 @ www.nseindia.com: 404 302725 text/html; charset=utf-8
+
+--- /api/rbi-reference-rate?period=1Y @ www.nseindia.in: 404 302725 text/html; charset=utf-8
+
+--- /api/rbi-reference-rate?period=1Y @ www.nseindia.com: 404 302725 text/html; charset=utf-8
+
+--- /api/rbi-reference-rate?from=01-01-2019&to=31-12-2019&csv=true @ www.nseindia.in: 404 302725 text/html; charset=utf-8
+
+--- /api/rbi-reference-rate?from=01-01-2019&to=31-12-2019&csv=true @ www.nseindia.com: 404 302725 text/html; charset=utf-8
