@@ -53,7 +53,8 @@ HISTORY_DIR = REPO_ROOT / "data" / "reference-rate"
 PDF_ROOT = REPO_ROOT / "data" / "pdf"
 CSV_PATH = REPO_ROOT / "data" / "rbi_reference_rate.csv"
 
-CSV_COLUMNS = ["rate_date", "currency", "unit", "rate", "captured_utc", "source_url"]
+CSV_COLUMNS = ["rate_date", "currency", "unit", "rate", "captured_utc",
+               "source_url", "source"]
 
 # Header text looks like "USD (INR / 1 USD)" or "JPY (INR / 100 JPY)".
 _HEADER_RE = re.compile(r"INR\s*/\s*([\d,]+)\s*([A-Z]{3})", re.I)
@@ -273,9 +274,12 @@ def append_history(rows) -> int:
                 "rate_date": rate_date.isoformat(),
                 "currency": code,
                 "unit": unit,
-                "rate": f"{rate:g}",
+                # repr() keeps the shortest exact round-trip form, so every
+                # published digit survives (":g" would cut 121.0743 -> 121.074).
+                "rate": repr(float(rate)),
                 "captured_utc": captured,
                 "source_url": ARCHIVE_URL,
+                "source": "rbi",
             })
 
     if not new_rows:

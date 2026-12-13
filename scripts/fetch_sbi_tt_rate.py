@@ -512,7 +512,8 @@ def load_history() -> list[dict]:
 
 
 def _fmt(value: float | None) -> str:
-    return "" if value is None else f"{value:g}"
+    # repr() preserves the published digits; ":g" rounds to 6 significant figures.
+    return "" if value is None else repr(float(value)).removesuffix(".0")
 
 
 def append_history(card: RateCard) -> int:
