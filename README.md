@@ -17,20 +17,38 @@ uses to convert foreign salary, RSU perquisites, dividends and capital gains.**
 
 ### What gets produced
 
-| File | What it is |
+| Path | What it is |
 | --- | --- |
-| `data/sbi_forex_card_rates.csv` | Tidy history, one row per currency per rate card |
-| `data/SBI_TT_Rates.xlsx` | Excel workbook — `USD` sheet, `All Currencies` sheet, `About` sheet |
-| `data/pdf/SBI_FOREX_CARD_RATES_YYYY-MM-DD.pdf` | The original SBI PDF kept as proof |
+| `data/history/<CCC>.xlsx` | **One workbook per currency** (30 files: `USD.xlsx`, `EUR.xlsx`, `GBP.xlsx`, …). Each has a `<CCC>` sheet and an `About` sheet |
+| `data/pdf/<YYYY>/<MM>/<YYYY-MM-DD>.pdf` | The original SBI PDF, filed by year → month → card date |
+| `data/sbi_forex_card_rates.csv` | Tidy history, one row per currency per card — the single source the workbooks are built from |
 
-| Sheet | Columns |
-| --- | --- |
-| `USD` | DATE, CARD TIME, TT BUY, TT SELL, BILL BUY, BILL SELL, FOREX TRAVEL CARD BUY/SELL, CN BUY/SELL — same layout as the `exchangerate` sheet in `final Calculation sheet-2025-26- DEEPAK.xlsx` |
-| `All Currencies` | Every currency, long format, with a `UNIT (FC)` column |
-| `About` | Source URL, scope, which rate applies to tax, coverage |
+**Each currency workbook** has one row per rate card, in the same column layout as
+the `exchangerate` sheet in `final Calculation sheet-2025-26- DEEPAK.xlsx`:
 
-SBI quotes **JPY, THB and KRW per 100 units** — the CSV marks these with `unit = 100`.
-For those, INR = amount × TT BUY ÷ 100.
+`DATE | CARD TIME | TT BUY | TT SELL | BILL BUY | BILL SELL | FOREX TRAVEL CARD BUY | FOREX TRAVEL CARD SELL | CN BUY | CN SELL`
+
+`DATE` carries the card date plus the IST time SBI stamped on it, so an intraday
+revision appears as a second row rather than overwriting the morning one. The
+`About` sheet in each file records the currency, its unit, the source URL and the
+date range covered.
+
+SBI quotes **JPY, THB and KRW per 100 units** — the CSV marks these `unit = 100`
+and their workbook notes it. For those, INR = amount × TT BUY ÷ 100.
+
+**PDF folders** keep one file per card date, so the tree fills in naturally:
+
+```
+data/pdf/
+├── 2026/
+│   ├── 11/
+│   │   └── 2026-11-13.pdf
+│   └── 12/
+│       └── 2026-12-11.pdf
+```
+
+A second card on the same date replaces that day's PDF (the latest revision of the
+day is the one worth keeping as proof); every earlier date is preserved.
 
 ### How it runs
 
@@ -40,8 +58,9 @@ For those, INR = amount × TT BUY ÷ 100.
 * **Weekdays 11:30 UTC (17:00 IST)** — picks up a later in-day revision.
 * **Manual** — *Actions → SBI TT rate (daily) → Run workflow*.
 
-Each run downloads the PDF, parses the date/time stamped *inside* the file, appends
-only unseen rows, rebuilds the Excel workbook, and commits both to the repository.
+Each run downloads the PDF, parses the date/time stamped *inside* the file, archives
+the PDF under `data/pdf/<YYYY>/<MM>/`, appends unseen rows to the CSV, rewrites the
+workbooks for the currencies on that card, and commits everything back.
 
 Notes:
 
@@ -59,9 +78,10 @@ Notes:
 ```bash
 python -m venv .venv && .venv/bin/pip install -r scripts/requirements.txt
 
-python scripts/fetch_sbi_tt_rate.py            # fetch, append, rebuild the xlsx
-python scripts/fetch_sbi_tt_rate.py --dry-run  # parse and print, write nothing
+python scripts/fetch_sbi_tt_rate.py                  # fetch, append, update workbooks
+python scripts/fetch_sbi_tt_rate.py --dry-run        # parse and print, write nothing
 python scripts/fetch_sbi_tt_rate.py --pdf card.pdf   # parse a saved PDF
+python scripts/fetch_sbi_tt_rate.py --rebuild        # regenerate all workbooks from the CSV
 
 python -m pytest tests -q                      # parser tests
 ```
@@ -70,14 +90,16 @@ The parser refuses to record a card it does not trust: no `USD/INR` row, fewer t
 15 currencies, or a USD TT BUY outside 40–150 raises an error instead of writing
 bad data. GitHub Actions runs the tests before every update.
 
-### Using the rate in the workbook
+### Using the rates in your calculation sheet
 
-To pull today's/recent rates into an existing sheet, use a lookup against the USD
-sheet, e.g. for the last day of a month:
+Point a lookup at the per-currency workbook — for example the USD TT BUY rate on a
+given date:
 
 ```excel
-=INDEX(SBI_TT_Rates.xlsx!USD!C:C, MATCH(DATE(2026,5,31), SBI_TT_Rates.xlsx!USD!A:A, 1))
+=INDEX('/path/data/history/USD.xlsx'!C:C,
+       MATCH(DATE(2026,5,31), '/path/data/history/USD.xlsx'!A:A, 1))
 ```
 
 `MATCH(...,1)` finds the latest card on or before the date, which is the correct
-Rule 115 step-back when the target date falls on a weekend or holiday.
+Rule 115 step-back when the target date falls on a weekend or holiday. Swap `USD`
+for `EUR`, `GBP`, … and the workbook name follows the currency.

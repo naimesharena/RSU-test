@@ -62,3 +62,26 @@ def test_rejects_implausible_rate():
     rows = "\n".join(f"C{i} AAA/INR 1 2 3 4 5 6 7 8" for i in range(20))
     with pytest.raises(ParseError):
         parse_text(f"Date 11-12-2026\nTime 3:06 PM\nUSD/INR 0 0 0 0 0 0 0 0\n{rows}")
+
+
+# --------------------------------------------------------------------------- #
+# Layout: per-currency workbooks and year/month PDF archive
+# --------------------------------------------------------------------------- #
+def test_pdf_path_is_year_month_date():
+    from fetch_sbi_tt_rate import pdf_path_for
+
+    p = pdf_path_for(dt.date(2026, 12, 11))
+    assert p.parts[-3:] == ("2026", "12", "2026-12-11.pdf")
+
+
+def test_pdf_path_zero_pads_month():
+    from fetch_sbi_tt_rate import pdf_path_for
+
+    assert pdf_path_for(dt.date(2027, 1, 5)).parts[-3:] == ("2027", "01", "2027-01-05.pdf")
+
+
+def test_workbook_path_is_per_currency():
+    from fetch_sbi_tt_rate import workbook_path_for
+
+    assert workbook_path_for("usd").name == "USD.xlsx"
+    assert workbook_path_for("jpy").parent.name == "history"

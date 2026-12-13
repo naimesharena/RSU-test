@@ -41,8 +41,19 @@ PRIMARY_URL = "https://sbi.bank.in/documents/16012/1400784/FOREX_CARD_RATES.pdf"
 FALLBACK_URL = "https://www.sbi.co.in/documents/16012/1400784/FOREX_CARD_RATES.pdf"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+HISTORY_DIR = REPO_ROOT / "data" / "history"      # per-currency workbooks
+PDF_ROOT = REPO_ROOT / "data" / "pdf"              # pdf/<YYYY>/<MM>/<YYYY-MM-DD>.pdf
 CSV_PATH = REPO_ROOT / "data" / "sbi_forex_card_rates.csv"
-XLSX_PATH = REPO_ROOT / "data" / "SBI_TT_Rates.xlsx"
+
+
+def pdf_path_for(card_date: dt.date) -> Path:
+    """data/pdf/<YYYY>/<MM>/<YYYY-MM-DD>.pdf — one file per card date."""
+    return PDF_ROOT / f"{card_date:%Y}" / f"{card_date:%m}" / f"{card_date:%Y-%m-%d}.pdf"
+
+
+def workbook_path_for(currency: str) -> Path:
+    """data/history/<CCC>.xlsx — one workbook per currency."""
+    return HISTORY_DIR / f"{currency.upper()}.xlsx"
 
 CSV_COLUMNS = [
     "card_date",       # date printed on the SBI sheet, YYYY-MM-DD
@@ -88,6 +99,7 @@ class RateCard:
     time: str                             # "HH:MM" IST, 24h
     rates: dict[str, list[float | None]]  # code -> [tt_buy, tt_sell, bill_buy, ...]
     source_url: str = ""
+    pdf_path: Path | None = None
     warnings: list[str] = field(default_factory=list)
 
 
@@ -273,11 +285,10 @@ def fetch(dry_run: bool = False, pdf_path: str | None = None, url: str | None = 
     card.source_url = source
 
     if not dry_run:
-        pdf_dir = REPO_ROOT / "data" / "pdf"
-        pdf_dir.mkdir(parents=True, exist_ok=True)
-        archive = pdf_dir / f"SBI_FOREX_CARD_RATES_{card.date:%Y-%m-%d}.pdf"
-        if not archive.exists():
-            archive.write_bytes(blob)
+        archive = pdf_path_for(card.date)
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        archive.write_bytes(blob)
+        card.pdf_path = archive
     return card
 
 
@@ -354,103 +365,108 @@ def _as_datetime(row: dict) -> dt.datetime | str:
         return row.get("card_date", "")
 
 
-def build_workbook(history: list[dict] | None = None) -> Path:
-    """Rebuild data/SBI_TT_Rates.xlsx from the CSV history."""
+COLUMNS = [
+    "DATE", "CARD TIME", "TT BUY", "TT SELL", "BILL BUY", "BILL SELL",
+    "FOREX TRAVEL CARD BUY", "FOREX TRAVEL CARD SELL", "CN BUY", "CN SELL",
+]
+
+
+def _write_currency_workbook(code: str, rows: list[dict], *, unit: int) -> Path:
+    """Write data/history/<CODE>.xlsx for one currency."""
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
 
-    history = history if history is not None else load_history()
-    history.sort(key=lambda r: (r["card_date"], r["card_time"], r["currency"]))
+    name = CURRENCY_NAMES.get(code, code)
+    scale = " (per 100 units)" if unit == 100 else ""
 
     wb = Workbook()
     bold = Font(bold=True)
     header_fill = PatternFill("solid", fgColor="DDEBF7")
-
-    def style_header(ws, ncols: int) -> None:
-        for col in range(1, ncols + 1):
-            cell = ws.cell(row=1, column=col)
-            cell.font = bold
-            cell.fill = header_fill
-            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        ws.freeze_panes = "A2"
-        ws.auto_filter.ref = f"A1:{get_column_letter(ncols)}{max(ws.max_row, 1)}"
-
-    # ---- Sheet 1: USD, same columns as the 'exchangerate' sheet ------------
-    usd = [r for r in history if r["currency"] == "USD"]
     ws = wb.active
-    ws.title = "USD"
-    usd_cols = [
-        "DATE", "CARD TIME", "TT BUY", "TT SELL", "BILL BUY", "BILL SELL",
-        "FOREX TRAVEL CARD BUY", "FOREX TRAVEL CARD SELL", "CN BUY", "CN SELL",
-    ]
-    ws.append(usd_cols)
-    for r in usd:
+    ws.title = code
+    ws.append(COLUMNS)
+    for r in rows:
         ws.append([
             _as_datetime(r), r["card_time"],
             _f(r["tt_buy"]), _f(r["tt_sell"]), _f(r["bill_buy"]), _f(r["bill_sell"]),
             _f(r["card_buy"]), _f(r["card_sell"]), _f(r["cn_buy"]), _f(r["cn_sell"]),
         ])
+
     for cell in ws["A"][1:]:
         cell.number_format = "DD-MM-YYYY HH:MM"
     for row in ws.iter_rows(min_row=2, min_col=3, max_col=10):
         for cell in row:
             cell.number_format = "0.0000"
-    widths = [18, 10, 10, 10, 10, 10, 20, 20, 10, 10]
-    for i, w in enumerate(widths, start=1):
+    for i, w in enumerate([18, 10, 10, 10, 10, 10, 20, 20, 10, 10], start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
-    style_header(ws, len(usd_cols))
-
-    # ---- Sheet 2: every currency, tidy ------------------------------------
-    ws2 = wb.create_sheet("All Currencies")
-    all_cols = [
-        "CARD DATE", "CARD TIME", "CURRENCY", "NAME", "UNIT (FC)",
-        "TT BUY", "TT SELL", "BILL BUY", "BILL SELL",
-        "FOREX TRAVEL CARD BUY", "FOREX TRAVEL CARD SELL", "CN BUY", "CN SELL",
-    ]
-    ws2.append(all_cols)
-    for r in history:
-        ws2.append([
-            dt.date.fromisoformat(r["card_date"]), r["card_time"],
-            r["currency"], CURRENCY_NAMES.get(r["currency"], ""), int(r["unit"]),
-            _f(r["tt_buy"]), _f(r["tt_sell"]), _f(r["bill_buy"]), _f(r["bill_sell"]),
-            _f(r["card_buy"]), _f(r["card_sell"]), _f(r["cn_buy"]), _f(r["cn_sell"]),
-        ])
-    for cell in ws2["A"][1:]:
-        cell.number_format = "DD-MM-YYYY"
-    for row in ws2.iter_rows(min_row=2, min_col=6, max_col=13):
-        for cell in row:
-            cell.number_format = "0.0000"
-    for i, w in enumerate([12, 10, 10, 24, 10, 10, 10, 10, 10, 20, 20, 10, 10], start=1):
-        ws2.column_dimensions[get_column_letter(i)].width = w
-    style_header(ws2, len(all_cols))
-
-    # ---- Sheet 3: notes ----------------------------------------------------
-    ws3 = wb.create_sheet("About")
-    notes = [
-        ["Source", "State Bank of India — FOREX CARD RATES (https://sbi.bank.in/documents/16012/1400784/FOREX_CARD_RATES.pdf)"],
-        ["Rate scope", "Card rates for transactions between Rs. 10 lakhs and Rs. 20 lakhs (SBI's published reference card)"],
-        ["Currency unit", "INR per 1 unit of foreign currency, except JPY / THB / KRW, which SBI quotes per 100 units"],
-        ["Which rate for tax", "TT BUY is the telegraphic-transfer buying rate used by Rule 115 / Rule 206 for foreign income (salary, RSU, dividends, capital gains)"],
-        ["Updates", "Captured automatically each business day by .github/workflows/sbi-tt-rate.yml"],
-        ["Rows in this file", len(history)],
-        ["USD rows", len(usd)],
-        ["Range", f"{history[0]['card_date']} to {history[-1]['card_date']}" if history else "no data yet"],
-        ["Note", "SBI publishes no card on weekends and bank holidays; step back to the last available date for that day's applicable rate."],
-    ]
-    for row in notes:
-        ws3.append(row)
-    ws3.column_dimensions["A"].width = 20
-    ws3.column_dimensions["B"].width = 110
-    for cell in ws3["A"][:]:
+    for col in range(1, len(COLUMNS) + 1):
+        cell = ws.cell(row=1, column=col)
         cell.font = bold
-    for row in ws3.iter_rows():
+        cell.fill = header_fill
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(COLUMNS))}{max(ws.max_row, 1)}"
+
+    # ---- About sheet, so every file is self-describing ---------------------
+    about = wb.create_sheet("About")
+    for row in [
+        ["Currency", f"{code} — {name}{scale}"],
+        ["Source", "State Bank of India — FOREX CARD RATES"],
+        ["Source URL", "https://sbi.bank.in/documents/16012/1400784/FOREX_CARD_RATES.pdf"],
+        ["Rate scope", "Card rates for transactions between Rs. 10 lakhs and Rs. 20 lakhs"],
+        ["Currency unit", "INR per 100 units (SBI quotes this currency per 100)" if unit == 100
+                          else "INR per 1 unit"],
+        ["Which rate for tax", "TT BUY — the Rule 115 / Rule 206 telegraphic-transfer buying rate"],
+        ["Updates", "Daily on business days via .github/workflows/sbi-tt-rate.yml"],
+        ["Rows", len(rows)],
+        ["Range", f"{rows[0]['card_date']} to {rows[-1]['card_date']}" if rows
+                  else "no data yet"],
+        ["Weekends/holidays", "SBI publishes no card; use the latest earlier date (MATCH(...,1))"],
+    ]:
+        about.append(row)
+    about.column_dimensions["A"].width = 20
+    about.column_dimensions["B"].width = 100
+    for cell in about["A"][:]:
+        cell.font = bold
+    for row in about.iter_rows():
         for cell in row:
             cell.alignment = Alignment(wrap_text=True, vertical="top")
 
-    XLSX_PATH.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(XLSX_PATH)
-    return XLSX_PATH
+    path = workbook_path_for(code)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(path)
+    return path
+
+
+def build_workbooks(history: list[dict] | None = None,
+                    only: set[str] | None = None) -> list[Path]:
+    """Rebuild one workbook per currency under data/history/.
+
+    `only` limits the rebuild to those currencies (used for the currency that a
+    particular card updated); with no argument every currency is rebuilt.
+    """
+    history = history if history is not None else load_history()
+    history.sort(key=lambda r: (r["card_date"], r["card_time"], r["currency"]))
+
+    by_currency: dict[str, list[dict]] = {}
+    for row in history:
+        by_currency.setdefault(row["currency"].upper(), []).append(row)
+
+    stubs = sorted(by_currency)
+    if only:
+        # A currency we have never seen still gets an (empty) workbook stub.
+        stubs = sorted(set(stubs) | {c.upper() for c in only})
+        targets = [c for c in stubs if c in {x.upper() for x in only}]
+    else:
+        targets = stubs
+
+    written = []
+    for code in targets:
+        rows = by_currency.get(code, [])
+        unit = int(rows[0]["unit"]) if rows else (100 if code in HUNDRED_UNIT_CURRENCIES else 1)
+        written.append(_write_currency_workbook(code, rows, unit=unit))
+    return written
 
 
 # --------------------------------------------------------------------------- #
@@ -461,8 +477,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="parse but write nothing")
     ap.add_argument("--pdf", help="parse a local PDF instead of downloading")
     ap.add_argument("--url", help="override the SBI PDF URL")
+    ap.add_argument("--rebuild", action="store_true",
+                    help="rebuild every workbook in data/history from the CSV, no download")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
+
+    if args.rebuild:
+        written = build_workbooks()
+        print(f"Rebuilt {len(written)} workbooks in {HISTORY_DIR.relative_to(REPO_ROOT)}/")
+        return 0
 
     card = fetch(dry_run=args.dry_run, pdf_path=args.pdf, url=args.url)
 
@@ -472,12 +495,18 @@ def main(argv: list[str] | None = None) -> int:
     for w in card.warnings:
         print(f"  warning: {w}", file=sys.stderr)
 
+    if not args.dry_run and card.pdf_path:
+        print(f"  PDF saved: {card.pdf_path.relative_to(REPO_ROOT)}")
+
     if args.dry_run:
         print("Dry run: nothing written.")
         return 0
 
     added = append_history(card)
-    build_workbook()
+    # Rebuild only the workbooks this card touched; falls back to the currency
+    # already on record when the card brought no new rows.
+    changed = {c for c in card.rates}
+    build_workbooks(only=changed if added else set(card.rates))
 
     # Expose the card stamp to the workflow so the commit message can carry it.
     gh_output = os.environ.get("GITHUB_OUTPUT")
@@ -488,10 +517,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if added:
         print(f"Added {added} rows to {CSV_PATH.relative_to(REPO_ROOT)}")
-        print(f"Rebuilt {XLSX_PATH.relative_to(REPO_ROOT)}")
+        print(f"Updated {len(card.rates)} currency workbooks in "
+              f"{HISTORY_DIR.relative_to(REPO_ROOT)}/")
     else:
         print(f"Card {card.date} {card.time} already recorded — history unchanged.")
-        print(f"Rebuilt {XLSX_PATH.relative_to(REPO_ROOT)} (idempotent)")
+        print("Workbooks rewritten idempotently.")
     return 0
 
 
