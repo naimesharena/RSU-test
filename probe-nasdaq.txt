@@ -1,0 +1,12 @@
+2026 YTD: HTTP 200 status=200 rows=238 range=01/02/2026..12/11/2026 msg=None
+2025 full: HTTP 200 status=200 rows=14 range=12/11/2025..12/31/2025 msg=None
+2025 H2: HTTP 200 status=200 rows=14 range=12/11/2025..12/31/2025 msg=None
+2024 full: HTTP 200 status=200 rows=0 range=-..- msg=None
+2024 H2: HTTP 200 status=200 rows=0 range=-..- msg=None
+2023 H2: HTTP 200 status=200 rows=0 range=-..- msg=None
+2020 full: HTTP 200 status=200 rows=0 range=-..- msg=None
+2016 full: HTTP 200 status=200 rows=0 range=-..- msg=None
+no dates, limit 9999: HTTP 200 status=400 rows=0 range=-..- msg=[{'code': 1011, 'errorMessage': 'The fromdate field is required.'}, {'code': 1011, 'errorMessage': 'Bad or No parameter fromdate : '}]
+last 12 months: HTTP 200 status=200 rows=250 range=12/15/2025..12/11/2026 msg=None
+last 24 months: HTTP 200 status=200 rows=500 range=12/13/2024..12/11/2026 msg=None
+limit=5000 no dates: HTTP 200 status=400 rows=0 range=-..- msg=[{'code': 1011, 'errorMessage': 'The fromdate field is required.'}, {'code': 1011, 'errorMessage': 'Bad or No parameter fromdate : '}]
