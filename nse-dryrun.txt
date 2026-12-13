@@ -1,0 +1,61 @@
+NSE gap fill: 2018-07-25 .. 2022-04-11
+  2018-07: 5 business days from NSE
+  2018-08: 20 business days from NSE
+  2018-09: 18 business days from NSE
+  2018-10: 21 business days from NSE
+  2018-11: 18 business days from NSE
+  2018-12: 20 business days from NSE
+  2019-01: 23 business days from NSE
+  2019-02: 19 business days from NSE
+  2019-03: 19 business days from NSE
+  2019-04: 18 business days from NSE
+  2019-05: 21 business days from NSE
+  2019-06: 16 business days from NSE
+  2019-07: 20 business days from NSE
+  2019-08: 17 business days from NSE
+  2019-09: 17 business days from NSE
+  2019-10: 18 business days from NSE
+  2019-11: 20 business days from NSE
+  2019-12: 21 business days from NSE
+  2020-01: 23 business days from NSE
+  2020-02: 18 business days from NSE
+  2020-03: 19 business days from NSE
+  2020-04: 17 business days from NSE
+  2020-05: 18 business days from NSE
+  2020-06: 22 business days from NSE
+  2020-07: 23 business days from NSE
+  2020-08: 21 business days from NSE
+  2020-09: 22 business days from NSE
+  2020-10: 20 business days from NSE
+  2020-11: 19 business days from NSE
+  2020-12: 20 business days from NSE
+  2021-01: 18 business days from NSE
+  2021-02: 18 business days from NSE
+  2021-03: 21 business days from NSE
+  2021-04: 14 business days from NSE
+  2021-05: 15 business days from NSE
+  2021-06: 22 business days from NSE
+  2021-07: 17 business days from NSE
+  2021-08: 20 business days from NSE
+  2021-09: 21 business days from NSE
+  2021-10: 20 business days from NSE
+  2021-11: 19 business days from NSE
+  2021-12: 23 business days from NSE
+  2022-01: 20 business days from NSE
+  2022-02: 19 business days from NSE
+  2022-03: 21 business days from NSE
+  2022-04: 6 business days from NSE
+  total NSE days: 867 (2018-07-25 .. 2022-04-11)
+  overlap with RBI: 0 exact, 0 differing
+  outlier guard dropped 3468 values
+    dropped 2018-07-25 USD: 68.8028 (previous 92.7024)
+    dropped 2018-07-25 GBP: 90.5812 (previous 119.659)
+    dropped 2018-07-25 EUR: 80.4497 (previous 99.885)
+    dropped 2018-07-25 JPY: 61.88 (previous 57.38)
+    dropped 2018-07-26 USD: 68.7017 (previous 92.7024)
+    dropped 2018-07-26 GBP: 90.6633 (previous 119.659)
+    dropped 2018-07-26 EUR: 80.6045 (previous 99.885)
+    dropped 2018-07-26 JPY: 62.09 (previous 57.38)
+    dropped 2018-07-27 USD: 68.7041 (previous 92.7024)
+    dropped 2018-07-27 GBP: 89.9891 (previous 119.659)
+Dry run: nothing written.
