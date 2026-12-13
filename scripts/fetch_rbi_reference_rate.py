@@ -188,12 +188,25 @@ def parse_table(html: str) -> list:
     if not columns:
         raise ParseError("Could not map any currency columns from the RBI table header")
 
+    # Older sheets put an extra cell or two ahead of the date column, which would
+    # shift every value one column left. Anchor on the date cell and shift the
+    # mapping by however far that row's date sits from the header's date.
+    header_date_idx = next(
+        (i for i, text in enumerate(header_cells) if "date" in text.lower()), 0
+    )
+
     parsed = []
     for row in rows[1:]:
         cells = [c.get_text(" ", strip=True) for c in row.find_all(["td", "th"])]
         if not cells:
             continue
-        d = _DATE_RE.match(cells[0].strip())
+        row_date_idx = next(
+            (i for i, text in enumerate(cells) if _DATE_RE.match(text.strip())), None
+        )
+        if row_date_idx is None:
+            continue
+        shift = row_date_idx - header_date_idx
+        d = _DATE_RE.match(cells[row_date_idx].strip())
         if not d:
             continue
         day, month, year = (int(x) for x in d.groups())
@@ -204,9 +217,10 @@ def parse_table(html: str) -> list:
 
         values: dict[str, tuple[float, int]] = {}
         for idx, (code, unit) in columns.items():
-            if idx >= len(cells):
+            target_idx = idx + shift
+            if not 0 <= target_idx < len(cells):
                 continue
-            raw = cells[idx].replace(",", "").strip()
+            raw = cells[target_idx].replace(",", "").strip()
             if not raw or raw in {"-", "--"}:
                 continue
             try:

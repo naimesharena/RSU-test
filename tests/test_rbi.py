@@ -133,3 +133,49 @@ def test_archive_start_is_1998():
     from fetch_rbi_reference_rate import ARCHIVE_START
 
     assert ARCHIVE_START == dt.date(1998, 8, 25)
+
+
+# --------------------------------------------------------------------------- #
+# Older sheets carry an extra leading cell; mapping must shift with the date
+# --------------------------------------------------------------------------- #
+SHIFTED_HTML = """
+<html><body>
+<table>
+  <tr>
+    <td>Date</td>
+    <td>USD (INR / 1 USD)</td>
+    <td>GBP (INR / 1 GBP)</td>
+    <td>EUR (INR / 1 EUR)</td>
+    <td>JPY (INR / 100 JPY)</td>
+    <td>AED (INR / 1 AED)</td>
+    <td>IDR (INR / 10000 IDR)</td>
+    <td>RUB (INR / 1 RUB)</td>
+  </tr>
+  <tr><td>Sr</td><td>01/02/2007</td><td>44.17</td><td>86.72</td><td>57.21</td>
+      <td>36.72</td><td>12.03</td><td>0.4837</td><td>1.6638</td></tr>
+</table>
+</body></html>
+"""
+
+
+def test_extra_leading_cell_does_not_shift_values():
+    """A stray cell before the date must not make USD read as the next column."""
+    rows = parse_table(SHIFTED_HTML)
+    assert len(rows) == 1
+    day, values = rows[0]
+    assert day == dt.date(2007, 2, 1)
+    assert values["USD"] == (44.17, 1)
+    assert values["GBP"] == (86.72, 1)
+    assert values["JPY"] == (36.72, 100)
+
+
+def test_shifted_sheet_passes_usd_sanity():
+    # Before the fix this raised "USD reference rate 36.72 looks wrong".
+    day, values = parse_table(SHIFTED_HTML)[0]
+    assert 40 <= values["USD"][0] <= 150
+
+
+def test_future_year_absent_from_archive_is_not_invented():
+    """The archive has no tables for 2019-2021; parsing must fail, never guess."""
+    with pytest.raises(ParseError):
+        parse_table("<html><body><table><tr><td>No results found</td></tr></table></body></html>")
