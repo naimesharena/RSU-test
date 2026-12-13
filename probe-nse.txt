@@ -1,0 +1,46 @@
+base page: 200 317077
+
+== default
+   header: not found | data rows: 0
+  [csv] HistRBIReferenceRate-download" data-url="rbi-reference-rate-stats" href="#"><img src="/assets/images/icon-xls.svg" alt="csv" title="csv"> Download (.csv)</a> </div>
+  [csv] enceRate-download" data-url="rbi-reference-rate-stats" href="#"><img src="/assets/images/icon-xls.svg" alt="csv" title="csv"> Download (.csv)</a> </div>
+  [Download] once="yW7yBMYglLTEphZyq4W7yg==" > window.headerData = {"marketStatus":[],"ejsHelpers":{"util":{}}} var checkDownloadFile = true; var downloadAnchorTag; </script> <link rel="stylesheet" type="text/css" href="/assets/css/metisMenu.min.css"> <script src="/dist/js
+  [Download] > window.headerData = {"marketStatus":[],"ejsHelpers":{"util":{}}} var checkDownloadFile = true; var downloadAnchorTag; </script> <link rel="stylesheet" type="text/css" href="/assets/css/metisMenu.min.css"> <script src="/dist/js/blinkui/src/blinkui.js?v=041220
+  [fromDate] <input aria-labelledby="EQfrom" class="startDate-block-deals dtpicker" readonly value="12-Nov-2018" data-fromDate="12-Nov-2018" /> </div>
+  [fromDate] <span id="Period">Data for Reference rate-FBIL from </span> <span id="historical-fromDate"></span> to <span id="historical-toDate"></span> </h2>
+  [startDate] <input aria-labelledby="EQfrom" class="startDate-block-deals dtpicker" readonly value="12-Nov-2018" data-fromDate="12-Nov-2018" />
+
+form fields:
+   button   id=eventNotificationBell name=None type=None value=None
+   button   id=eventNotifyViewallBtn name=None type=None value=None
+   input    id=header-search-input name=None type=text value=None
+   input    id=cc-toggle name=None type=checkbox value=None
+   input    id=None name=stream-freq-range stream-freq-slider type=range value=3
+   input    id=cc-toggle name=None type=checkbox value=None
+   input    id=None name=stream-freq-range stream-freq-slider type=range value=3
+   input    id=None name=search type=search value=None
+   input    id=radioCrores_marketTurnOver name=currency-radio type=radio value=crores
+   input    id=radioBillions_marketTurnOver name=currency-radio type=radio value=billions
+   input    id=qlrangeslider2 name=None type=range value=285
+   input    id=companySearchLbl name=None type=text value=None
+
+== GET {'from': '01-01-2019', 'to': '31-12-2019'}
+   header: not found | data rows: 0
+
+== GET {'fromDate': '01-01-2019', 'toDate': '31-12-2019'}
+   header: not found | data rows: 0
+
+== GET {'txtFromDate': '01-01-2019', 'txtToDate': '31-12-2019'}
+   header: not found | data rows: 0
+
+== GET {'startDate': '01-01-2019', 'endDate': '31-12-2019'}
+   header: not found | data rows: 0
+
+== POST {'fromDate': '01-01-2019', 'toDate': '31-12-2019'}
+   header: not found | data rows: 0
+
+== POST {'txtFromDate': '01-01-2019', 'txtToDate': '31-12-2019', 'btnSubmit': 'GO'}
+   header: not found | data rows: 0
+
+== POST {'startDate': '01-01-2019', 'endDate': '31-12-2019', 'type': 'custom'}
+   header: not found | data rows: 0
