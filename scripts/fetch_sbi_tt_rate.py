@@ -133,30 +133,95 @@ def download_pdf(url: str | None = None, timeout: int = 60) -> tuple[bytes, str]
     raise RuntimeError(f"Could not download the SBI rate card PDF: {last_error}")
 
 
-def pdf_to_text(blob: bytes) -> str:
-    """Extract plain text from the PDF, table-aware so rows stay on one line."""
+def _cluster_positions(values: list[float], gap: float = 18.0) -> list[float]:
+    """Group sorted x positions into columns, returning each column's centre."""
+    if not values:
+        return []
+    groups: list[list[float]] = [[values[0]]]
+    for v in values[1:]:
+        if v - groups[-1][-1] > gap:
+            groups.append([v])
+        else:
+            groups[-1].append(v)
+    return [sum(g) / len(g) for g in groups]
+
+
+def pdf_rows(blob: bytes) -> list[tuple[str, list[float | None]]]:
+    """Extract currency rows by x position, so a blank cell stays blank.
+
+    SBI's card has eight rate columns. Reading numbers in text order cannot tell
+    an empty cell from a shifted one (e.g. a blank CN SELL makes CN BUY look
+    like CN SELL), so we take each number's x coordinate, cluster those
+    coordinates into the sheet's eight columns, and assign every number to the
+    column it was printed in. A column with no number on that line is None.
+    """
     try:
         import pdfplumber
     except ImportError as exc:  # pragma: no cover
         raise RuntimeError("pdfplumber is required (pip install pdfplumber)") from exc
 
-    table_lines: list[str] = []
-    text_lines: list[str] = []
+    rows: list[tuple[str, list[float | None]]] = []
     with pdfplumber.open(io.BytesIO(blob)) as pdf:
         for page in pdf.pages:
-            # Tables first: one currency row per line, with "|" keeping empty
-            # cells in place (SBI leaves some cells blank, and a blank must not
-            # let the following column's value shift left into the wrong slot).
-            for table in page.extract_tables() or []:
-                for row in table:
-                    cells = [(c or "").replace("\n", " ").strip() for c in row]
-                    if any(cells):
-                        table_lines.append("|".join(cells))
-            text_lines.append(page.extract_text() or "")
+            words = page.extract_words(keep_blank_chars=False)
+            if not words:
+                continue
 
-    if any("/INR" in line for line in table_lines):
-        return "\n".join(table_lines)   # table-aware extraction is authoritative
-    return "\n".join(text_lines)        # fall back to raw text if no table detected
+            # ---- group words into printed lines ---------------------------
+            lines: dict[int, list[dict]] = {}
+            for w in words:
+                lines.setdefault(round(w["top"] / 3), []).append(w)
+
+            parsed: list[tuple[str, list[tuple[float, float]]]] = []
+            for key in sorted(lines):
+                ws = sorted(lines[key], key=lambda w: w["x0"])
+                code = None
+                nums: list[tuple[float, float]] = []
+                for w in ws:
+                    text = w["text"].strip()
+                    m = re.fullmatch(r"([A-Z]{3})\s*/\s*INR", text, re.I)
+                    if m:
+                        code = m.group(1).upper()
+                        nums = []          # numbers before the code are labels
+                        continue
+                    if code and _NUM_FULL.match(text):
+                        nums.append((w["x1"], float(text)))   # right edge: right-aligned
+                if code and nums:
+                    parsed.append((code, nums))
+
+            if not parsed:
+                continue
+
+            # ---- calibrate the eight columns from every number on the page
+            centres = _cluster_positions(sorted(x for _, nums in parsed for x, _ in nums))
+            if len(centres) != 8:
+                # Fall back to the header-independent case: fill in order.
+                for code, nums in parsed:
+                    rows.append((code, [v for _, v in nums][:8]))
+                continue
+
+            for code, nums in parsed:
+                slots: list[float | None] = [None] * 8
+                for x, value in nums:
+                    idx = min(range(8), key=lambda i: abs(centres[i] - x))
+                    if slots[idx] is None:
+                        slots[idx] = value
+                rows.append((code, slots))
+    return rows
+
+
+def pdf_to_text(blob: bytes) -> str:
+    """Fallback: plain text of the card (used when x-position reading fails)."""
+    try:
+        import pdfplumber
+    except ImportError as exc:  # pragma: no cover
+        raise RuntimeError("pdfplumber is required (pip install pdfplumber)") from exc
+
+    chunks: list[str] = []
+    with pdfplumber.open(io.BytesIO(blob)) as pdf:
+        for page in pdf.pages:
+            chunks.append(page.extract_text() or "")
+    return "\n".join(chunks)
 
 
 # --------------------------------------------------------------------------- #
@@ -206,8 +271,12 @@ def _parse_text_row(line: str) -> tuple[str, list[float | None]] | None:
     return m.group(1).upper(), values
 
 
-def parse_text(text: str) -> RateCard:
-    """Parse the SBI rate-card text into a RateCard."""
+def parse_text(text: str, positional: list[tuple[str, list]] | None = None) -> RateCard:
+    """Parse the SBI rate-card text into a RateCard.
+
+    `positional` carries rows already resolved by x coordinate (see pdf_rows);
+    when present they win, because they preserve blank cells exactly.
+    """
     flat = re.sub(r"[ \t]+", " ", text)
     delimited = "|" in text
 
@@ -238,7 +307,16 @@ def parse_text(text: str) -> RateCard:
 
     # ---- currency rows -----------------------------------------------------
     rates: dict[str, list[float | None]] = {}
-    for raw_line in text.splitlines():
+
+    for code, values in (positional or []):
+        code = code.upper()
+        vals = list(values)[:8] + [None] * (8 - len(values))
+        if all(v is None for v in vals):
+            continue
+        if code not in rates or _score(vals) > _score(rates[code]):
+            rates[code] = vals
+
+    for raw_line in ([] if positional else text.splitlines()):
         line = raw_line.strip()
         if "INR" not in line.upper():
             continue
@@ -274,6 +352,54 @@ def parse_text(text: str) -> RateCard:
     return card
 
 
+def inspect_pdf(blob: bytes, source: str = "") -> int:
+    """Diagnostics: how many rate columns the PDF has and where they sit."""
+    import pdfplumber
+
+    with pdfplumber.open(io.BytesIO(blob)) as pdf:
+        page = pdf.pages[0]
+        print(f"pages: {len(pdf.pages)} | size: {page.width:.0f}x{page.height:.0f}")
+        print(f"source: {source}")
+
+        words = page.extract_words(keep_blank_chars=False)
+        probe = re.search(r"Date\D{0,6}(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})",
+                          page.extract_text() or "", re.I)
+        print(f"detected date stamp: {probe.groups() if probe else 'NOT FOUND'}")
+
+        # header labels present?
+        header_words = [w["text"] for w in words if w["text"].upper() in
+                        ("TT", "BUY", "SELL", "BILL", "CN", "FOREX", "CARD", "TRAVEL")]
+        print(f"header-ish words found: {len(header_words)}")
+
+        # tables
+        tables = page.extract_tables() or []
+        print(f"tables: {len(tables)}")
+        for ti, table in enumerate(tables):
+            widths = sorted({len(r) for r in table})
+            print(f"  table {ti}: {len(table)} rows, column counts {widths}")
+            for row in table[:3]:
+                print("   ", [(c or "").replace("\n", " ").strip() for c in row])
+
+        # x-position clusters
+        rows = pdf_rows(blob)
+        all_x = []
+        with pdfplumber.open(io.BytesIO(blob)) as pdf2:
+            for pg in pdf2.pages:
+                for w in pg.extract_words():
+                    if _NUM_FULL.match(w["text"].strip()):
+                        all_x.append(round(w["x1"], 1))
+        centres = _cluster_positions(sorted(all_x))
+        print(f"numeric x-right-edge clusters: {len(centres)} -> "
+              f"{[round(c, 1) for c in centres]}")
+        print(f"parsed currency rows: {len(rows)}")
+        for code in ("USD", "EUR", "BDT"):
+            for c, vals in rows:
+                if c == code:
+                    print(f"  {code}: {vals}")
+                    break
+    return 0
+
+
 def fetch(dry_run: bool = False, pdf_path: str | None = None, url: str | None = None) -> RateCard:
     if pdf_path:
         blob = Path(pdf_path).read_bytes()
@@ -281,7 +407,14 @@ def fetch(dry_run: bool = False, pdf_path: str | None = None, url: str | None = 
     else:
         blob, source = download_pdf(url)
 
-    card = parse_text(pdf_to_text(blob))
+    try:
+        positional = pdf_rows(blob)
+    except Exception as exc:  # noqa: BLE001 - fall back to text parsing
+        print(f"  ! x-position extraction failed ({exc}); using text fallback",
+              file=sys.stderr)
+        positional = None
+
+    card = parse_text(pdf_to_text(blob), positional=positional)
     card.source_url = source
 
     if not dry_run:
@@ -477,10 +610,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="parse but write nothing")
     ap.add_argument("--pdf", help="parse a local PDF instead of downloading")
     ap.add_argument("--url", help="override the SBI PDF URL")
+    ap.add_argument("--inspect", action="store_true",
+                    help="print how the live PDF's columns are detected, then exit")
     ap.add_argument("--rebuild", action="store_true",
                     help="rebuild every workbook in data/history from the CSV, no download")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
+
+    if args.inspect:
+        blob, source = download_pdf(args.url)
+        return inspect_pdf(blob, source=source)
 
     if args.rebuild:
         written = build_workbooks()

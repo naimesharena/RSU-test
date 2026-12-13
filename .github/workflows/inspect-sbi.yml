@@ -1,0 +1,22 @@
+name: inspect-sbi (temporary)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "scripts/fetch_sbi_tt_rate.py"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r scripts/requirements.txt
+      - name: Inspect live SBI PDF
+        run: python scripts/fetch_sbi_tt_rate.py --inspect
