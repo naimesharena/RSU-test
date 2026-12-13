@@ -18,32 +18,41 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install requests -q
-      - name: Probe Nasdaq for a few tickers
+      - name: Map Nasdaq historical API limits
         run: |
           python - <<'PY' > probe-nasdaq.txt 2>&1 || true
-          import sys, json, datetime as dt
+          import sys, json, datetime as dt, requests
           sys.path.insert(0, "scripts")
-          from fetch_stock_history import _session, fetch_window, API_URL
+          from fetch_stock_history import _session, API_URL
 
           s = _session()
-          for sym in ("AMD", "SOXX", "NVDA"):
-              for start, end in [(dt.date(2024,1,1), dt.date(2024,12,31)),
-                                 (dt.date(2026,12,1), dt.date(2026,12,13))]:
-                  try:
-                      rows = fetch_window(s, sym, start, end)
-                      print(f"{sym} {start}..{end}: {len(rows)} rows")
-                      if rows:
-                          print("   newest:", rows[0])
-                          print("   oldest:", rows[-1])
-                  except Exception as e:
-                      print(f"{sym} {start}..{end}: FAILED {type(e).__name__}: {e}")
-                      try:
-                          r = s.get(API_URL.format(symbol=sym),
-                                    params={"assetclass":"stocks","fromdate":start.isoformat(),
-                                            "todate":end.isoformat(),"limit":9999}, timeout=60)
-                          print("   raw:", r.status_code, r.text[:300])
-                      except Exception as e2:
-                          print("   raw failed:", e2)
+          def go(label, **params):
+              p = {"assetclass": "stocks", "limit": 9999}
+              p.update(params)
+              try:
+                  r = s.get(API_URL.format(symbol="AMD"), params=p, timeout=60)
+                  d = r.json()
+                  rows = ((d.get("data") or {}).get("tradesTable") or {}).get("rows") or []
+                  status = ((d.get("status") or {}) or {}).get("rCode") or r.status_code
+                  msg = ((d.get("status") or {}) or {}).get("bCodeMessage")
+                  dates = [x.get("date") for x in rows]
+                  print(f"{label}: HTTP {r.status_code} status={status} rows={len(rows)} "
+                        f"range={dates[-1] if dates else '-'}..{dates[0] if dates else '-'} msg={msg}")
+              except Exception as e:
+                  print(f"{label}: FAILED {type(e).__name__}: {e}")
+
+          go("2026 YTD", fromdate="2026-01-01", todate="2026-12-13")
+          go("2025 full", fromdate="2025-01-01", todate="2025-12-31")
+          go("2025 H2", fromdate="2025-07-01", todate="2025-12-31")
+          go("2024 full", fromdate="2024-01-01", todate="2024-12-31")
+          go("2024 H2", fromdate="2024-07-01", todate="2024-12-31")
+          go("2023 H2", fromdate="2023-07-01", todate="2023-12-31")
+          go("2020 full", fromdate="2020-01-01", todate="2020-12-31")
+          go("2016 full", fromdate="2016-01-01", todate="2016-12-31")
+          go("no dates, limit 9999")
+          go("last 12 months", fromdate="2025-12-13", todate="2026-12-13")
+          go("last 24 months", fromdate="2024-12-13", todate="2026-12-13")
+          go("limit=5000 no dates")
           PY
           cat probe-nasdaq.txt
       - name: Publish
@@ -51,5 +60,5 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add probe-nasdaq.txt
-          git diff --cached --quiet || git commit -m "chore: nasdaq probe [skip ci]"
+          git diff --cached --quiet || git commit -m "chore: nasdaq limits probe [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME}"
