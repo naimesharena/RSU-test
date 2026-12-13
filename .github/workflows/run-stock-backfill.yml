@@ -1,0 +1,36 @@
+name: run-stock-backfill (temporary)
+
+on:
+  push:
+    paths:
+      - ".github/workflows/run-stock-backfill.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stock-history
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r scripts/requirements-dev.txt -q
+      - run: python -m pytest tests -q
+      - name: Backfill
+        run: python scripts/fetch_stock_history.py --backfill 2>&1 | tee /tmp/out.txt
+      - name: Report
+        if: always()
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp /tmp/out.txt backfill-report.txt || true
+          git add -A data/stock_history.csv data/stock-history backfill-report.txt
+          git diff --cached --quiet || git commit -m "Nasdaq stock history backfill [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
