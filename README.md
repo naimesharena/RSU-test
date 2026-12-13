@@ -4,6 +4,20 @@ This repository holds the ETrade / Qualcomm / AMD statement PDFs, the capital-ga
 working papers, and a daily archive of the **SBI telegraphic-transfer (TT) rate**
 used to convert USD amounts into INR for Indian tax purposes (Rule 115 / Rule 206).
 
+## Two rate sources, kept apart on purpose
+
+| | **SBI TT rate** (`data/history/`) | **RBI reference rate** (`data/reference-rate/`) |
+| --- | --- | --- |
+| What it is | Card rate SBI actually quotes, with buy/sell sides | Once-a-day mid-rate |
+| Cover | ~30 currencies | USD, GBP, EUR, JPY, AED, IDR, RUB |
+| Published | Through the business day, revised intraday | ~13:30 IST, once per Mumbai business day |
+| Used for | **Rule 115 / Rule 206** conversion of RSU, salary, dividends, capital gains | Ind AS 21, month-end revaluation, reference comparisons |
+| Source | SBI `FOREX_CARD_RATES.pdf` | RBI Reference Rate Archive (numbers computed by FBIL) |
+
+Rule 115 names the **SBI TT buying rate**, not the reference rate, so the SBI files
+stay the ones for tax conversion. The reference rate is kept alongside for
+book-closing and comparison.
+
 ## SBI TT rate archive (automated, daily)
 
 SBI publishes one **FOREX CARD RATES** PDF per business day at a stable URL:
@@ -76,14 +90,14 @@ Notes:
 ### Running it locally
 
 ```bash
-python -m venv .venv && .venv/bin/pip install -r scripts/requirements.txt
+python -m venv .venv && .venv/bin/pip install -r scripts/requirements-dev.txt
 
 python scripts/fetch_sbi_tt_rate.py                  # fetch, append, update workbooks
 python scripts/fetch_sbi_tt_rate.py --dry-run        # parse and print, write nothing
 python scripts/fetch_sbi_tt_rate.py --pdf card.pdf   # parse a saved PDF
 python scripts/fetch_sbi_tt_rate.py --rebuild        # regenerate all workbooks from the CSV
 
-python -m pytest tests -q                      # parser tests
+python -m pytest tests -q                      # parser tests (SBI and RBI)
 ```
 
 The parser refuses to record a card it does not trust: no `USD/INR` row, fewer than
@@ -107,6 +121,44 @@ python scripts/fetch_sbi_tt_rate.py --inspect
 Regression tests in `tests/test_parse.py` cover a filled CN SELL, a blank CN SELL
 (it must stay blank rather than shifting into CN BUY), and an eight-column check
 across every currency.
+
+## RBI reference rate archive (automated, daily)
+
+`.github/workflows/rbi-reference-rate.yml` runs weekdays at 14:30 and 18:00 IST.
+It reads the official archive:
+
+<https://www.rbi.org.in/Scripts/ReferenceRateArchive.aspx>
+
+Since 10 July 2018 the reference rate is computed by **FBIL** and republished by
+the RBI in that archive, so the "RBI" and "FBIL" reference rate are the same
+published figures. The archive is an ASP.NET form, so the script fetches a fresh
+`__VIEWSTATE`, POSTs the date range with every currency selected, and parses the
+resulting table — mapping each column by its header label, which is where the
+quoted unit comes from (**JPY per 100**, **IDR per 10,000**).
+
+| Path | What it is |
+| --- | --- |
+| `data/reference-rate/<CCC>.xlsx` | One workbook per currency: `DATE`, `RBI REFERENCE RATE`, `UNIT (FC)`, `RATE PER 1 FC` |
+| `data/rbi_reference_rate.csv` | Tidy history, one row per currency per day |
+| `data/pdf/<YYYY>/<MM>/rbi-<date>.html` | The official archive page for that date, kept as proof |
+
+The `RATE PER 1 FC` column normalises the quoted unit to a single unit, so JPY is
+usable directly without dividing by 100 by hand. Rows are idempotent on
+`(rate_date, currency)`, and the workbooks carry an `About` sheet that states
+plainly that this is **not** the Rule 115 rate.
+
+```bash
+python scripts/fetch_rbi_reference_rate.py                 # catch up 30 days
+python scripts/fetch_rbi_reference_rate.py --days 45       # wider window
+python scripts/fetch_rbi_reference_rate.py --backfill --from 2026-01-01
+python scripts/fetch_rbi_reference_rate.py --rebuild       # offline, from the CSV
+```
+
+RBI publishes on Mumbai business days only, so there is no weekend or holiday
+value — use the most recent earlier date, as with SBI. If the archive's newest
+rate is more than a week old the job prints a warning, since RBI occasionally
+publishes late. The archive has no practical row cap (a full year returns 228
+rows), which is what makes `--backfill` possible.
 
 ### Using the rates in your calculation sheet
 
