@@ -18,87 +18,66 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install requests beautifulsoup4 -q
-      - name: Probe NSE + FBIL reference-rate sources
+      - name: Probe NSE RBI reference-rate statistics
         run: |
           python - <<'PY' > probe-nse.txt 2>&1 || true
-          import requests, re, json
+          import requests, re
 
           s = requests.Session()
           s.headers.update({
               "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
                             "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+              "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
               "Accept-Language": "en-US,en;q=0.9",
+              "Referer": "https://www.nseindia.in/",
           })
 
-          def get(u, **kw):
+          PAGE = "https://www.nseindia.in/report-detail/rbi-reference-rate-statistics"
+          r = s.get(PAGE, timeout=40)
+          print("page:", r.status_code, len(r.text))
+          html = r.text
+
+          paths = sorted(set(re.findall(r'["\'](/api/[a-zA-Z0-9\-_/?=&\.\{\}]*)["\']', html)))
+          print("\n/api/ paths in page:", paths[:30])
+
+          for kw in ("rbi-reference", "reference-rate", "rbireference"):
+              for m in re.finditer(kw, html, re.I):
+                  print(f"  [{kw}]", " ".join(html[max(0,m.start()-100):m.start()+140].split())[:240])
+                  break
+
+          js = sorted(set(re.findall(r'src="([^"]+\.js[^"]*)"', html)))
+          print("\njs files:", len(js))
+          for src in js[:20]:
+              url = src if src.startswith("http") else "https://www.nseindia.in" + ("/" + src.lstrip("/"))
               try:
-                  r = s.get(u, timeout=40, **kw)
-                  return r
+                  j = s.get(url, timeout=40)
+                  hits = [p for p in sorted(set(re.findall(r'/api/[a-zA-Z0-9\-_/]+', j.text)))
+                          if "ref" in p.lower() or "rbi" in p.lower()]
+                  if hits:
+                      print(f"  {src[-60:]}: {hits[:10]}")
               except Exception as e:
-                  print(f"  FAILED {type(e).__name__}: {e}")
-                  return None
+                  pass
 
-          print("=========== NSE all-reports page (find the report id) ===========")
-          for host in ("https://www.nseindia.com", "https://www.nseindia.in"):
-              r = get(f"{host}/all-reports-derivatives")
-              if not r:
-                  continue
-              print(f"{host}: {r.status_code} {len(r.text)} bytes")
-              html = r.text
-              for kw in ("reference", "FBIL", "Reference"):
-                  for m in re.finditer(kw, html, re.I):
-                      snippet = " ".join(html[max(0, m.start()-150):m.start()+150].split())
-                      print(f"  [{kw}] {snippet[:300]}")
-                      break
-              # any api paths mentioned
-              apis = sorted(set(re.findall(r'/api/[a-zA-Z0-9\-_/?=&\.]+', html)))[:25]
-              print("  api paths:", apis)
-
-          print("\n=========== NSE candidate report endpoints ===========")
+          print("\n=== candidate endpoints ===")
           cands = [
-              "/api/reference-rate-report?from=01-01-2019&to=31-12-2019",
-              "/api/reports/reference-rate?from=01-01-2019&to=31-12-2019",
-              "/api/reference-rate?from=01-01-2019&to=31-12-2019",
-              "/api/currency-reference-rate?from=01-01-2019&to=31-12-2019",
-              "/api/historical/reference-rate?from=01-01-2019&to=31-12-2019",
-              "/api/all-reports?from=01-01-2019&to=31-12-2019",
+              "/api/rbi-reference-rate?from=01-01-2019&to=31-12-2019",
+              "/api/reference-rate-statistics?from=01-01-2019&to=31-12-2019",
+              "/api/rbi-reference-rate-statistics?from=01-01-2019&to=31-12-2019",
+              "/api/rbi-reference-rate?startDate=01-01-2019&endDate=31-12-2019",
+              "/api/report/rbi-reference-rate?from=01-01-2019&to=31-12-2019",
+              "/api/rbi-reference-rate?period=1Y",
+              "/api/rbi-reference-rate?from=01-01-2019&to=31-12-2019&csv=true",
           ]
           for c in cands:
-              r = get("https://www.nseindia.com" + c)
-              if not r:
-                  continue
-              print(f"\n--- {c}\n  {r.status_code} | {len(r.text)} | {r.headers.get('Content-Type')}")
-              if r.status_code == 200 and r.text.strip()[:1] in "{[":
-                  print("  ", r.text[:600])
-
-          print("\n=========== FBIL historic data pages ===========")
-          for u in (
-              "https://fbil.org.in/securities?mq=o&op=referencerate",
-              "https://www.fbil.org.in/securities?mq=o&op=referencerate",
-              "https://fbil.org.in/",
-              "https://fbil.org.in/securities",
-              "https://www.fbil.org.in/wasdm/refrates/fetchfiltered",
-              "https://fbil.org.in/wasdm/refrates/fetchfiltered",
-          ):
-              r = get(u)
-              if not r:
-                  continue
-              print(f"\n--- {u}\n  {r.status_code} | {len(r.text)} | {r.headers.get('Content-Type')}")
-              body = r.text
-              if "USD" in body or "INR" in body:
-                  from bs4 import BeautifulSoup
-                  soup = BeautifulSoup(body, "html.parser")
-                  txt = " ".join(soup.get_text(" ").split())
-                  i = txt.find("INR")
-                  print("   text sample:", txt[max(0,i-200):i+400][:600])
-                  tbls = soup.find_all("table")
-                  print("   tables:", len(tbls))
-                  for t in tbls[:3]:
-                      trs = t.find_all("tr")
-                      print(f"     {len(trs)} rows; first: {[c.get_text(' ',strip=True) for c in trs[0].find_all(['td','th'])][:8]}" if trs else "")
-                  # find forms/selects that drive the query
-                  print("   forms:", [f.get('action') for f in soup.find_all('form')][:5])
-                  print("   selects:", [(x.get('name'), [o.get('value') for o in x.find_all('option')][:6]) for x in soup.find_all('select')][:5])
+              for host in ("https://www.nseindia.in", "https://www.nseindia.com"):
+                  try:
+                      q = s.get(host + c, timeout=40)
+                      ct = q.headers.get("Content-Type", "")
+                      print(f"\n--- {c} @ {host.split('//')[1]}: {q.status_code} {len(q.text)} {ct}")
+                      if q.status_code == 200 and ("json" in ct or q.text.strip()[:1] in "{["):
+                          print("   ", q.text[:700])
+                  except Exception as e:
+                      print(f"\n--- {c}: FAILED {type(e).__name__}")
           PY
           cat probe-nse.txt
       - name: Publish
@@ -106,5 +85,5 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add probe-nse.txt
-          git diff --cached --quiet || git commit -m "chore: NSE+FBIL probe [skip ci]"
+          git diff --cached --quiet || git commit -m "chore: NSE reference-rate API probe [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME}"
