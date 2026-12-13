@@ -233,11 +233,14 @@ def parse_table(html: str) -> list:
     if not parsed:
         raise ParseError("RBI returned no reference-rate rows for the requested range")
 
-    # Sanity: the reference rate must be plausible for USD.
+    # Sanity: the reference rate must be plausible for USD. The archive runs from
+    # 1998, when the rupee was around 40/USD and it has been as low as the high
+    # 30s, so the band is deliberately wide — a column shift would still fall
+    # outside it, while every genuine historical value stays inside.
     for _, values in parsed:
         if "USD" in values:
             usd = values["USD"][0]
-            if not 40 <= usd <= 150:
+            if not 20 <= usd <= 200:
                 raise ParseError(f"USD reference rate {usd} looks wrong; refusing to record it")
             break
 

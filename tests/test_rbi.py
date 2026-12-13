@@ -89,6 +89,14 @@ def test_rejects_implausible_usd():
         parse_table(HTML.replace("92.5699", "9.25").replace("92.9139", "9.30"))
 
 
+def test_accepts_historical_rupee_levels():
+    """In 2007 the rupee was ~39/USD; that is real data, not a parsing error."""
+    html = HTML.replace("92.5699", "39.41").replace("92.9139", "39.44")
+    day, values = parse_table(html)[0]
+    assert values["USD"] == (39.41, 1)
+    assert day == dt.date(2026, 11, 30)
+
+
 def test_workbook_and_page_paths():
     assert workbook_path_for("usd").name == "USD.xlsx"
     assert workbook_path_for("jpy").parent.name == "reference-rate"
