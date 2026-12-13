@@ -18,43 +18,82 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install requests -q
-      - name: Fetch NSE FBIL reference rates for the gap years
+      - name: Validate NSE against RBI overlap
         run: |
           python - <<'PY' > probe-nse.txt 2>&1 || true
-          import requests, json
+          import requests, csv, datetime as dt, collections
 
           s = requests.Session()
           s.headers.update({
               "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/124.0 Safari/537.36",
-              "Accept": "application/json, text/plain, */*",
+              "Accept": "application/json, */*",
               "Referer": "https://www.nseindia.in/report-detail/rbi-reference-rate-statistics",
           })
           API = "https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats"
 
-          for label, frm, to in [
-              ("2019 full year", "01-01-2019", "31-12-2019"),
-              ("2018 tail", "25-07-2018", "31-12-2018"),
-              ("2020 full year", "01-01-2020", "31-12-2020"),
-              ("2021 full year", "01-01-2021", "31-12-2021"),
-              ("2022 head", "01-01-2022", "11-04-2022"),
-              ("2018 start", "10-07-2018", "31-12-2018"),
-          ]:
-              try:
-                  r = s.get(API, params={"from": frm, "to": to}, timeout=90)
-                  print(f"\n===== {label} ({frm}..{to}): {r.status_code} {len(r.text)} bytes")
-                  if r.status_code != 200:
-                      print("  ", r.text[:300]); continue
-                  d = r.json()
-                  print("  top-level keys:", list(d)[:10])
-                  data = d.get("data") or []
-                  print("  data rows:", len(data), "| type:", type(data).__name__)
-                  if data:
-                      print("  first:", json.dumps(data[0])[:300])
-                      print("  last :", json.dumps(data[-1])[:300])
-                  if d.get("meta"):
-                      print("  meta:", json.dumps(d["meta"])[:300])
-              except Exception as e:
-                  print(f"  FAILED {type(e).__name__}: {e}")
+          def nse(frm, to):
+              r = s.get(API, params={"from": frm, "to": to}, timeout=90)
+              r.raise_for_status()
+              return r.json().get("data") or []
+
+          print("=== row cap test (monthly windows) ===")
+          for frm, to in [("01-11-2026","30-11-2026"), ("01-10-2026","30-11-2026"),
+                          ("01-01-2026","30-06-2026")]:
+              d = nse(frm, to)
+              print(f"  {frm}..{to}: {len(d)} rows")
+              if d:
+                  print("     newest:", d[0], "\n     oldest:", d[-1])
+
+          print("\n=== compare NSE vs stored RBI for 2026-11 ===")
+          rbi = {}
+          with open("data/rbi_reference_rate.csv") as fh:
+              for row in csv.DictReader(fh):
+                  if row["rate_date"].startswith("2026-11"):
+                      rbi[(row["rate_date"], row["currency"])] = float(row["rate"])
+
+          MON = {m: i for i, m in enumerate(
+              ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"], 1)}
+          def parse(ts):
+              d, m, y = ts.split("-")
+              return dt.date(int(y), MON[m], int(d))
+
+          rows = nse("01-11-2026", "30-11-2026")
+          matches = mismatches = 0
+          for row in rows:
+              day = parse(row["TRADE_DATE"])
+              for nse_key, code in (("USDINR","USD"), ("GBPINR","GBP"), ("EURINR","EUR")):
+                  rv = rbi.get((day.isoformat(), code))
+                  nv = row.get(nse_key)
+                  if rv is None or nv is None:
+                      continue
+                  if abs(rv - float(nv)) < 1e-6:
+                      matches += 1
+                  else:
+                      mismatches += 1
+                      if mismatches <= 5:
+                          print(f"   MISMATCH {day} {code}: RBI={rv} NSE={nv}")
+          print(f"  exact matches: {matches} | mismatches: {mismatches}")
+          jpy = [(parse(r["TRADE_DATE"]), r.get("JPYINR")) for r in rows[:3]]
+          print("  JPY sample (RBI publishes per 100):", jpy)
+
+          print("\n=== 2022 overlap (RBI has from 2022-04-12) ===")
+          rbi22 = {}
+          with open("data/rbi_reference_rate.csv") as fh:
+              for row in csv.DictReader(fh):
+                  if row["rate_date"].startswith("2022-"):
+                      rbi22[(row["rate_date"], row["currency"])] = float(row["rate"])
+          for frm, to in [("01-06-2022","30-06-2022"), ("01-12-2022","31-12-2022")]:
+              rows = nse(frm, to)
+              m = x = 0
+              for row in rows:
+                  day = parse(row["TRADE_DATE"])
+                  rv = rbi22.get((day.isoformat(), "USD"))
+                  if rv is None: continue
+                  if abs(rv - float(row["USDINR"])) < 1e-6: m += 1
+                  else:
+                      x += 1
+                      if x <= 3: print(f"   MISMATCH {day} USD: RBI={rv} NSE={row['USDINR']}")
+              print(f"  {frm}..{to}: {len(rows)} NSE rows, {m} match RBI, {x} mismatch")
           PY
           cat probe-nse.txt
       - name: Publish
@@ -62,5 +101,5 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add probe-nse.txt
-          git diff --cached --quiet || git commit -m "chore: NSE FBIL gap fetch [skip ci]"
+          git diff --cached --quiet || git commit -m "chore: NSE vs RBI validation [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME}"
