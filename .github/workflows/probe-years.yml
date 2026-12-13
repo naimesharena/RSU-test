@@ -20,32 +20,37 @@ jobs:
       - run: pip install -r scripts/requirements.txt
       - name: Inspect 2007 table shape
         run: |
-          python - <<'PY' > probe-years.txt 2>&1
-          import datetime as dt, sys
+          python - <<'PY' > probe-years.txt 2>&1 || true
+          import datetime as dt, sys, traceback
           sys.path.insert(0, "scripts")
-          from fetch_rbi_reference_rate import fetch_range
           from bs4 import BeautifulSoup
-
-          rows, html = fetch_range(dt.date(2007,1,1), dt.date(2007,12,31))
-          print("parsed rows:", len(rows))
+          try:
+              from fetch_rbi_reference_rate import fetch_range, parse_table
+              # bypass the sanity check to see the raw shape
+              import fetch_rbi_reference_rate as m
+              rows, html = m.fetch_range(dt.date(2007,1,1), dt.date(2007,12,31))
+              print("fetch ok, rows:", len(rows))
+          except Exception as exc:
+              print("fetch_range raised:", type(exc).__name__, exc)
+              import requests
+              s = requests.Session(); s.headers.update({"User-Agent":"Mozilla/5.0 Chrome/124.0"})
+              g = s.get(m.ARCHIVE_URL, timeout=60)
+              d = m._hidden_fields(g.text)
+              d.update({"chkAll":"on","txtFromDate":"01/01/2007","txtToDate":"31/12/2007",
+                        "btnSubmit":"GO","UsrFontCntr$txtSearch":""})
+              html = s.post(m.ARCHIVE_URL, data=d, timeout=120).text
+              print("POST bytes:", len(html))
           soup = BeautifulSoup(html, "html.parser")
           for t in soup.find_all("table"):
               trs = t.find_all("tr")
               if trs and "Date" in trs[0].get_text():
-                  print("HEADER CELLS:")
+                  print("\nHEADER CELLS:")
                   for i, c in enumerate(trs[0].find_all(["td","th"])):
                       print(f"  [{i}] {c.get_text(' ', strip=True)!r}")
-                  print("\nFIRST 5 DATA ROWS:")
-                  for tr in trs[1:6]:
+                  print("\nFIRST 4 DATA ROWS:")
+                  for tr in trs[1:5]:
                       cells=[c.get_text(' ', strip=True) for c in tr.find_all(['td','th'])]
                       print(f"  n={len(cells)} {cells}")
-                  # what was parsed
-                  try:
-                      from fetch_rbi_reference_rate import parse_table
-                      got = parse_table(html)
-                      print("\nparsed sample:", got[:2])
-                  except Exception as e:
-                      print("\nparse error:", e)
                   break
           PY
           cat probe-years.txt
