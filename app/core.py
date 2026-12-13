@@ -100,18 +100,69 @@ def discover_repo_data_root():
     return None
 
 
+def find_legacy_exchange_workbook(data_root: str | Path):
+    """Find the feed checkout's historical calculation workbook with an `exchangerate` tab."""
+    root=Path(data_root)
+    candidates=[]
+    folders=(root,root.parent) if root.name.lower()=="data" else (root,)
+    for folder in folders:
+        if not folder.is_dir():continue
+        candidates.extend(folder.glob("*.xlsx"))
+    candidates=sorted(set(candidates),key=lambda p:(0 if "calculation" in p.name.lower() else 1,p.name.lower()))
+    for path in candidates:
+        try:
+            wb=load_workbook(path,read_only=True,data_only=True)
+            has_sheet=any(name.strip().lower()=="exchangerate" for name in wb.sheetnames)
+            wb.close()
+            if has_sheet:return path
+        except Exception:continue
+    return None
+
+
+def read_legacy_exchange_rates(data_root: str | Path, currency="USD"):
+    """Read historical SBI TT BUY data from the feed repo's legacy `exchangerate` tab."""
+    if currency.upper()!="USD":return [],[]
+    path=find_legacy_exchange_workbook(data_root)
+    if not path:return [],[]
+    points=[];issues=[]
+    try:
+        wb=load_workbook(path,data_only=True,read_only=True)
+        ws=next(ws for ws in wb.worksheets if ws.title.strip().lower()=="exchangerate")
+        rows=rows_from_sheet(ws);header_i,headers=find_header(rows,["DATE","TT BUY"])
+        di=next((i for i,h in enumerate(headers) if h=="date"),None)
+        vi=next((i for i,h in enumerate(headers) if h=="ttbuy"),None)
+        if header_i is None or di is None or vi is None:
+            issues.append(Issue("Review","Historical SBI TT Feed",f"Could not find DATE and TT BUY columns in {path} | exchangerate."))
+        else:
+            for row_no,row in enumerate(rows[header_i+1:],header_i+2):
+                raw_date=row[di] if di<len(row) else None
+                d=as_date(raw_date);value=num(row[vi] if vi<len(row) else None)
+                if not d or value is None or value<=0:continue
+                if isinstance(raw_date,datetime):stamp=raw_date.strftime("%H:%M:%S")
+                else:stamp=str(raw_date or "")
+                points.append((d,stamp,0,row_no,value,f"{path.name} | exchangerate"))
+        wb.close()
+    except Exception as exc:issues.append(Issue("Error","Historical SBI TT Feed",str(exc),str(path)))
+    return points,issues
+
+
 def load_repository_rates(data_root: str | Path | None, currency="USD"):
     """Load SBI TT BUY and RBI reference data from the daily-feed repository.
 
-    Returns (sbi, rbi, issues). Each point is (date, INR per one FC unit, sheet row).
-    SBI's latest card is preferred; rates on a date are ordered by card timestamp.
-    RBI is retained only as a marked fallback when no SBI rate exists on/before
-    the requested reference date. RBI reference is not equivalent to the tax TT rate.
+    Returns (sbi, rbi, issues). SBI points are (date, INR per one FC unit, row, source).
+    Historical USD rates are read from the repository's legacy `exchangerate` sheet,
+    then merged with per-currency daily SBI cards, which win when later on a day.
+    RBI is retained only as a marked fallback when no SBI rate exists on/before the
+    requested reference date. RBI reference is not equivalent to the tax TT rate.
     """
     root=normalize_data_root(data_root); currency=currency.upper(); sbi=[];rbi=[];issues=[]
     if not root:
         return sbi,rbi,[Issue("Review","Daily Rate Feed","No repository data folder selected or found.")]
+    legacy_points,legacy_issues=read_legacy_exchange_rates(root,currency)
+    issues.extend(legacy_issues)
+    sbi_points=list(legacy_points)
     sbi_path=root/"SBI-TT-rate"/f"{currency}.xlsx"
+    daily_sbi_found=sbi_path.exists()
     if sbi_path.exists():
         try:
             wb=load_workbook(sbi_path,data_only=True,read_only=True)
@@ -125,19 +176,22 @@ def load_repository_rates(data_root: str | Path | None, currency="USD"):
             if header_i is None or di is None or vi is None:
                 issues.append(Issue("Review","SBI TT Feed",f"Could not find DATE and TT BUY columns in {sbi_path}."))
             else:
-                points=[]
                 for row_no,row in enumerate(rows[header_i+1:],header_i+2):
-                    d=as_date(row[di] if di<len(row) else None);v=num(row[vi] if vi<len(row) else None)
+                    raw_date=row[di] if di<len(row) else None
+                    d=as_date(raw_date);v=num(row[vi] if vi<len(row) else None)
                     if not d or not v or v<=0:continue
                     stamp=str(row[ti] or "") if ti is not None and ti<len(row) else ""
-                    points.append((d,stamp,v,row_no))
-                # SBI quotes JPY/THB/KRW per 100 units; normalize to INR per 1 FC.
-                divisor=100 if currency in {"JPY","THB","KRW"} else 1
-                points.sort(key=lambda p:(p[0],p[1],p[3]))
-                sbi=[(d,v/divisor,row_no) for d,stamp,v,row_no in points]
+                    sbi_points.append((d,stamp,1,row_no,v,f"{sbi_path.name} | {ws.title}"))
             wb.close()
         except Exception as exc:issues.append(Issue("Error","SBI TT Feed",str(exc),str(sbi_path)))
-    else:issues.append(Issue("Review","SBI TT Feed",f"No SBI TT workbook for {currency} was found.",str(sbi_path)))
+    # SBI quotes JPY/THB/KRW per 100 units; normalize to INR per one FC.
+    divisor=100 if currency in {"JPY","THB","KRW"} else 1
+    sbi_points.sort(key=lambda point:(point[0],point[1],point[2],point[3]))
+    sbi=[(d,value/divisor,row_no,source) for d,stamp,priority,row_no,value,source in sbi_points]
+    if not daily_sbi_found and not legacy_points:
+        issues.append(Issue("Review","SBI TT Feed",f"No SBI TT data for {currency} was found in either the daily currency workbook or historical exchangerate sheet.",str(sbi_path)))
+    elif not daily_sbi_found and legacy_points:
+        issues.append(Issue("Review","SBI TT Feed",f"No per-currency SBI workbook for {currency}; only historical exchangerate data is available and may be stale.",str(sbi_path)))
     rbi_path=root/"RBI-reference-rate"/f"{currency}.xlsx"
     if rbi_path.exists():
         try:
@@ -438,7 +492,8 @@ def make_output(*, fy_start: int, gl_paths: list[str] | None = None, holding_pat
         target=date(d.year,d.month,1)-timedelta(days=1) if preceding else d
         if use_repo_rates:
             point,feed_source=lookup_repository_rate(sbi_rates,rbi_rates,target)
-            source=f"{feed_source} ({rate_currency.upper()})" if feed_source else "No repository rate"
+            detail=f" | {point[3]}" if point is not None and len(point)>3 else ""
+            source=f"{feed_source} ({rate_currency.upper()}){detail}" if feed_source else "No repository rate"
             if feed_source=="RBI reference fallback" and point is not None:rbi_fallbacks[target]=point[0]
         else:
             point=lookup_rate(rates,target)

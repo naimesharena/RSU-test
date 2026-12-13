@@ -65,7 +65,7 @@ class TaxWorkingApp(tk.Tk):
         ttk.Entry(feedrow,textvariable=self.data_root,state="readonly").pack(side="left",fill="x",expand=True,padx=7)
         ttk.Button(feedrow,text="Browse",command=self._choose_data_root).pack(side="left")
         mode=ttk.Frame(card,style="Card.TFrame");mode.pack(fill="x",pady=(5,0))
-        ttk.Radiobutton(mode,text="Auto feeds: SBI TT BUY, then marked RBI fallback",variable=self.use_repo_rates,value=True,command=self._source_mode_changed).pack(side="left")
+        ttk.Radiobutton(mode,text="Auto feeds: historical exchangerate + daily SBI TT BUY; marked RBI fallback",variable=self.use_repo_rates,value=True,command=self._source_mode_changed).pack(side="left")
         ttk.Radiobutton(mode,text="Manual workbook",variable=self.use_repo_rates,value=False,command=self._source_mode_changed).pack(side="left",padx=(12,0))
         currency=ttk.Frame(card,style="Card.TFrame");currency.pack(fill="x",pady=(5,0))
         ttk.Label(currency,text="Feed currency: USD",background="#ffffff").pack(side="left")

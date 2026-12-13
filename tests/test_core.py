@@ -29,6 +29,27 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(point[1],95)
             self.assertEqual(source,"RBI reference fallback")
 
+    def test_repository_maps_legacy_exchangerate_and_merges_daily_sbi_cards(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo=Path(d);data=repo/"data";sbi_dir=data/"SBI-TT-rate";rbi_dir=data/"RBI-reference-rate"
+            sbi_dir.mkdir(parents=True);rbi_dir.mkdir()
+            wb=Workbook();ws=wb.active;ws.title="exchangerate"
+            ws.append(["DATE","TT BUY","TT SELL"])
+            ws.append([datetime(2025,1,31),80,81])
+            ws.append([datetime(2025,7,30,9,0),87,88])
+            wb.save(repo/"final Calculation sheet-test.xlsx")
+            wb=Workbook();ws=wb.active;ws.title="USD"
+            ws.append(["DATE","CARD TIME","TT BUY","TT SELL"])
+            ws.append([datetime(2025,7,30),"15:00",89,90])
+            wb.save(sbi_dir/"USD.xlsx")
+            sbi,rbi,issues=load_repository_rates(data,"USD")
+            old,source=lookup_repository_rate(sbi,rbi,datetime(2025,2,1).date())
+            self.assertEqual(old[1],80)
+            self.assertIn("exchangerate",old[3])
+            current,source=lookup_repository_rate(sbi,rbi,datetime(2025,7,31).date())
+            self.assertEqual(current[1],89) # later daily SBI card takes precedence on that day
+            self.assertIn("USD.xlsx",current[3])
+
     def test_optional_sources_still_generate_review_workbook(self):
         with tempfile.TemporaryDirectory() as d:
             out=Path(d)/"draft.xlsx"
