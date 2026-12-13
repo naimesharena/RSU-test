@@ -11,12 +11,13 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from fetch_stock_history import (  # noqa: E402
+    API_ROW_HORIZON,
     ETF_TICKERS,
     SHEET_COLUMNS,
     TICKERS,
     asset_class,
     parse_rows,
-    year_windows,
+    parse_rows as _parse,
 )
 
 # Shape of a real api.nasdaq.com historical response.
@@ -92,13 +93,9 @@ def test_etf_uses_the_etf_asset_class():
     assert ETF_TICKERS == {"SOXX"}
 
 
-def test_year_windows_split_and_clip():
-    got = year_windows(dt.date(2024, 11, 15), dt.date(2026, 2, 3))
-    assert got == [
-        (dt.date(2024, 11, 15), dt.date(2024, 12, 31)),
-        (dt.date(2025, 1, 1), dt.date(2025, 12, 31)),
-        (dt.date(2026, 1, 1), dt.date(2026, 2, 3)),
-    ]
+def test_row_horizon_is_about_ten_years_of_trading_days():
+    """Nasdaq serves ~2,514 rows however wide the window; older data is unavailable."""
+    assert 2500 <= API_ROW_HORIZON <= 2530
 
 
 def test_all_fifteen_workbook_tickers_are_tracked():

@@ -65,7 +65,6 @@ CSV_COLUMNS = ["ticker", "date", "close", "volume", "open", "high", "low",
 
 SHEET_COLUMNS = ["Date", "Close/Last", "Volume", "Open", "High", "Low"]
 
-MAX_YEAR_ROWS = 260          # a year cannot hold more business days than this
 API_LIMIT = 9999
 
 
@@ -161,14 +160,31 @@ def fetch_window(s: requests.Session, symbol: str, start: dt.date, end: dt.date,
     return rows
 
 
-def year_windows(start: dt.date, end: dt.date) -> list[tuple[dt.date, dt.date]]:
-    """One calendar-year window per request keeps every response well under the cap."""
-    out, cur = [], start
-    while cur <= end:
-        window_end = min(dt.date(cur.year, 12, 31), end)
-        out.append((cur, window_end))
-        cur = dt.date(cur.year + 1, 1, 1)
-    return out
+# Nasdaq returns at most ~2,514 rows (about ten years) however wide the window,
+# silently dropping anything older. Asking for a decade in one request is
+# therefore both correct and cheapest; older years cannot be obtained from this
+# endpoint at all.
+API_ROW_HORIZON = 2514
+
+
+def fetch_history(s: requests.Session, symbol: str, start: dt.date, end: dt.date,
+                  *, attempts: int = 3) -> tuple[list[dict], bool]:
+    """Fetch one ticker's history in a single request.
+
+    Returns (rows, hit_horizon) where `hit_horizon` says the response came back at
+    the API's row limit, meaning older data exists upstream but is not served.
+    """
+    last_error: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            rows = fetch_window(s, symbol, start, end)
+            rows.sort(key=lambda r: r["date"])
+            return rows, len(rows) >= API_ROW_HORIZON
+        except Exception as exc:  # noqa: BLE001
+            last_error = exc
+            if attempt < attempts:
+                time.sleep(3 * attempt)
+    raise FetchError(f"{symbol}: {last_error}")
 
 
 # --------------------------------------------------------------------------- #
@@ -315,27 +331,24 @@ def _iso(value: str) -> dt.date:
 
 def fetch_ticker(s: requests.Session, ticker: str, start: dt.date, end: dt.date,
                  *, verbose: bool = True) -> tuple[list[dict], list[str]]:
-    """Fetch a ticker year by year, retrying each window once on failure."""
-    collected: list[dict] = []
+    """Fetch one ticker in a single request and describe its real coverage."""
     problems: list[str] = []
-    for win_start, win_end in year_windows(start, end):
-        rows: list[dict] = []
-        for attempt in range(1, 4):
-            try:
-                rows = fetch_window(s, ticker, win_start, win_end)
-                break
-            except Exception as exc:  # noqa: BLE001
-                if attempt == 3:
-                    problems.append(f"{ticker} {win_start.year}: {exc}")
-                else:
-                    time.sleep(3 * attempt)
-        if len(rows) >= MAX_YEAR_ROWS:
-            problems.append(f"{ticker} {win_start.year}: {len(rows)} rows — "
-                            "window may be truncated by the API cap")
-        if verbose and rows:
-            print(f"    {ticker} {win_start.year}: {len(rows)} rows")
-        collected.extend(rows)
-    return collected, problems
+    try:
+        rows, hit_horizon = fetch_history(s, ticker, start, end)
+    except FetchError as exc:
+        return [], [str(exc)]
+
+    if not rows:
+        return [], [f"{ticker}: Nasdaq returned no rows for {start}..{end}"]
+
+    earliest = rows[0]["date"]
+    if earliest > start + dt.timedelta(days=7):
+        reason = ("the API serves about ten years" if hit_horizon
+                  else "no earlier data was returned")
+        problems.append(f"{ticker}: history starts {earliest} rather than {start} — {reason}")
+    if verbose:
+        print(f"    {ticker}: {len(rows)} rows from {earliest} to {rows[-1]['date']}")
+    return rows, problems
 
 
 def main(argv: list[str] | None = None) -> int:
