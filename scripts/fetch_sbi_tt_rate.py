@@ -133,6 +133,69 @@ def download_pdf(url: str | None = None, timeout: int = 60) -> tuple[bytes, str]
     raise RuntimeError(f"Could not download the SBI rate card PDF: {last_error}")
 
 
+COLUMN_LABELS = {
+    "TT BUY": 0, "TT SELL": 1, "BILL BUY": 2, "BILL SELL": 3,
+    "FOREX TRAVEL CARD BUY": 4, "FOREX TRAVEL CARD SELL": 5,
+    "CN BUY": 6, "CN SELL": 7,
+}
+
+
+def _clean_cell(value) -> str:
+    return (value or "").replace("\n", " ").strip()
+
+
+def _num_cell(cell: str) -> float | None:
+    cell = cell.replace(",", "").strip()
+    return float(cell) if _NUM_FULL.match(cell) else None
+
+
+def table_rows(blob: bytes) -> list[tuple[str, list[float | None]]]:
+    """Read the card through its own table, mapping values by header labels.
+
+    This is the primary reader: SBI prints a labelled table (TT BUY ... CN SELL),
+    so locating each column by its header text is immune both to blank cells and
+    to columns of differing widths, which x-position clustering can merge or split.
+    """
+    try:
+        import pdfplumber
+    except ImportError as exc:  # pragma: no cover
+        raise RuntimeError("pdfplumber is required (pip install pdfplumber)") from exc
+
+    rows: list[tuple[str, list[float | None]]] = []
+    with pdfplumber.open(io.BytesIO(blob)) as pdf:
+        for page in pdf.pages:
+            for table in page.extract_tables() or []:
+                header_at, cols = None, {}
+                for i, row in enumerate(table):
+                    cells = [_clean_cell(c).upper() for c in row]
+                    if "TT BUY" in cells and "CN SELL" in cells:
+                        header_at = i
+                        cols = {COLUMN_LABELS[c]: j for j, c in enumerate(cells)
+                                if c in COLUMN_LABELS}
+                        break
+                if header_at is None or len(cols) != 8:
+                    continue
+
+                for row in table[header_at + 1:]:
+                    cells = [_clean_cell(c) for c in row]
+                    code = None
+                    for cell in cells:
+                        m = re.fullmatch(r"([A-Z]{3})\s*/\s*INR", cell, re.I)
+                        if m:
+                            code = m.group(1).upper()
+                            break
+                    if not code:
+                        continue
+                    values: list[float | None] = []
+                    for idx in range(8):
+                        j = cols[idx]
+                        values.append(_num_cell(cells[j]) if j < len(cells) else None)
+                    if all(v is None for v in values):
+                        continue
+                    rows.append((code, values))
+    return rows
+
+
 def _cluster_positions(values: list[float], gap: float = 18.0) -> list[float]:
     """Group sorted x positions into columns, returning each column's centre."""
     if not values:
@@ -391,7 +454,14 @@ def inspect_pdf(blob: bytes, source: str = "") -> int:
         centres = _cluster_positions(sorted(all_x))
         print(f"numeric x-right-edge clusters: {len(centres)} -> "
               f"{[round(c, 1) for c in centres]}")
-        print(f"parsed currency rows: {len(rows)}")
+        table = table_rows(blob)
+        print(f"table reader rows: {len(table)}")
+        for code in ("USD", "EUR", "BDT", "THB", "KRW", "ZAR"):
+            hit = next((v for c, v in table if c == code), None)
+            print(f"  table {code}: {hit}")
+        print(f"x-position rows: {len(rows)}")
+        missing_t = sorted({c for c, _ in table} - {c for c, _ in rows})
+        print(f"currencies only the table reader found: {missing_t}")
         for code in ("USD", "EUR", "BDT"):
             for c, vals in rows:
                 if c == code:
@@ -407,12 +477,18 @@ def fetch(dry_run: bool = False, pdf_path: str | None = None, url: str | None = 
     else:
         blob, source = download_pdf(url)
 
-    try:
-        positional = pdf_rows(blob)
-    except Exception as exc:  # noqa: BLE001 - fall back to text parsing
-        print(f"  ! x-position extraction failed ({exc}); using text fallback",
-              file=sys.stderr)
-        positional = None
+    # Reader order: the labelled table is authoritative; x positions and plain
+    # text are progressively weaker fallbacks if SBI changes the document.
+    positional: list[tuple[str, list]] | None = None
+    for reader, label in ((table_rows, "table"), (pdf_rows, "x-position")):
+        try:
+            got = reader(blob)
+        except Exception as exc:  # noqa: BLE001
+            print(f"  ! {label} reader failed ({exc})", file=sys.stderr)
+            continue
+        if len(got) >= 15:
+            positional = got
+            break
 
     card = parse_text(pdf_to_text(blob), positional=positional)
     card.source_url = source
