@@ -1,0 +1,74 @@
+name: SBI TT rate (daily)
+
+# Downloads SBI's official FOREX CARD RATES PDF, appends the day's TT / bill /
+# card / currency-note rates to data/sbi_forex_card_rates.csv and rebuilds
+# data/SBI_TT_Rates.xlsx, then commits both back to this repository.
+#
+# SBI publishes one card per business day and revises it during the day, so we
+# run twice on weekdays (SBI's timestamps are IST = UTC+5:30):
+#   05:00 UTC = 10:30 IST  (first card of the day)
+#   11:30 UTC = 17:00 IST  (catch a later revision, which adds a new timestamp row)
+# Because rows are keyed on (date, time), re-running never duplicates data: the
+# script is idempotent, and a run with no new card simply changes nothing.
+
+on:
+  schedule:
+    - cron: "0 5 * * 1-5"
+    - cron: "30 11 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rewrite the Excel file even if the SBI card is unchanged"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sbi-tt-rate
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r scripts/requirements.txt
+
+      - name: Verify parser against fixtures
+        run: |
+          pip install pytest
+          python -m pytest tests -q
+
+      - name: Fetch SBI card and update data files
+        id: fetch
+        run: python scripts/fetch_sbi_tt_rate.py
+
+      - name: Commit changes
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A data
+
+          if git diff --cached --quiet && [ "${{ inputs.force }}" != "true" ]; then
+            echo "No new SBI card since the last run — nothing to commit."
+            exit 0
+          fi
+
+          git commit -m "SBI TT rates: ${{ steps.fetch.outputs.card_stamp }}"
+          # Scheduled runs start on a detached HEAD, so push explicitly.
+          git push origin "HEAD:${GITHUB_REF_NAME}"
