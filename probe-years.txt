@@ -1,0 +1,36 @@
+
+===== 2007
+  FAILED ParseError: USD reference rate 39.41 looks wrong; refusing to record it
+  GET 200 80213
+  POST 200 270854 bytes
+  hint[error]: response([{ label: "No results found", value: ""}]); } }, error: function (XMLHttpRequest, textStatus, errorThrown) { } }); } } // Fetch Last Date Page func
+  has table header: True
+  half-year POST 200 174018 bytes, has header: True
+  half-year parsed: 119 rows
+
+===== 2019
+  FAILED ParseError: Reference-rate result table not found on the RBI page
+  GET 200 80213
+  POST 200 80416 bytes
+  hint[error]: response([{ label: "No results found", value: ""}]); } }, error: function (XMLHttpRequest, textStatus, errorThrown) { } }); } } // Fetch Last Date Page func
+  has table header: False
+  half-year POST 200 80416 bytes, has header: False
+  half-year parse failed: ParseError: Reference-rate result table not found on the RBI page
+
+===== 2020
+  FAILED ParseError: Reference-rate result table not found on the RBI page
+  GET 200 80196
+  POST 200 80399 bytes
+  hint[error]: response([{ label: "No results found", value: ""}]); } }, error: function (XMLHttpRequest, textStatus, errorThrown) { } }); } } // Fetch Last Date Page func
+  has table header: False
+  half-year POST 200 80399 bytes, has header: False
+  half-year parse failed: ParseError: Reference-rate result table not found on the RBI page
+
+===== 2021
+  FAILED ParseError: Reference-rate result table not found on the RBI page
+  GET 200 80196
+  POST 200 80416 bytes
+  hint[error]: response([{ label: "No results found", value: ""}]); } }, error: function (XMLHttpRequest, textStatus, errorThrown) { } }); } } // Fetch Last Date Page func
+  has table header: False
+  half-year POST 200 80416 bytes, has header: False
+  half-year parse failed: ParseError: Reference-rate result table not found on the RBI page
