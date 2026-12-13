@@ -25557,10 +25557,6 @@ rate_date,currency,unit,rate,captured_utc,source_url,source
 2019-12-30,GBP,1,93.5536,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
 2019-12-30,JPY,100,65.37,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
 2019-12-30,USD,1,71.3449,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
-2019-12-31,EUR,1,79.883,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
-2019-12-31,GBP,1,93.5536,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
-2019-12-31,JPY,100,65.37,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
-2019-12-31,USD,1,71.3449,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
 2020-01-01,EUR,1,80.0305,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
 2020-01-01,GBP,1,94.6413,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
 2020-01-01,JPY,100,65.69,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
@@ -26223,10 +26219,6 @@ rate_date,currency,unit,rate,captured_utc,source_url,source
 2020-09-07,GBP,1,96.8431,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
 2020-09-07,JPY,100,68.95,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
 2020-09-07,USD,1,73.2831,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
-2020-09-08,EUR,1,86.6993,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
-2020-09-08,GBP,1,96.8431,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
-2020-09-08,JPY,100,68.95,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
-2020-09-08,USD,1,73.2831,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
 2020-09-09,EUR,1,86.7527,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
 2020-09-09,GBP,1,95.4868,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
 2020-09-09,JPY,100,69.56,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
@@ -27215,10 +27207,6 @@ rate_date,currency,unit,rate,captured_utc,source_url,source
 2021-10-08,GBP,1,102.0048,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
 2021-10-08,JPY,100,67.01,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
 2021-10-08,USD,1,74.994,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
-2021-10-10,EUR,1,86.5981,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
-2021-10-10,GBP,1,102.0048,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
-2021-10-10,JPY,100,67.01,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
-2021-10-10,USD,1,74.994,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
 2021-10-11,EUR,1,87.0371,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
 2021-10-11,GBP,1,102.7059,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
 2021-10-11,JPY,100,66.67,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse

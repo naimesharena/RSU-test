@@ -114,3 +114,29 @@ def test_outlier_guard_still_catches_a_corrupt_row_inside_the_gap():
     rows = [(dt.date(2022, 1, 3), {"USD": (82.8375, 1)})]
     kept, dropped = drop_outliers(rows, history)
     assert not kept and len(dropped) == 1
+
+
+def test_duplicate_day_guard_drops_copied_row():
+    """NSE returns 30-Dec-2019 and 31-Dec-2019 identical for all currencies."""
+    from fetch_nse_gap import drop_duplicate_days
+
+    values = {"USD": (71.3449, 1), "GBP": (93.5536, 1)}
+    rows = [
+        (dt.date(2019, 12, 27), {"USD": (71.2214, 1), "GBP": (92.5532, 1)}),
+        (dt.date(2019, 12, 30), values),
+        (dt.date(2019, 12, 31), values),
+    ]
+    kept, dropped = drop_duplicate_days(rows)
+    assert [d for d, _ in kept] == [dt.date(2019, 12, 27), dt.date(2019, 12, 30)]
+    assert len(dropped) == 1 and "2019-12-31" in dropped[0]
+
+
+def test_duplicate_day_guard_keeps_genuine_days():
+    from fetch_nse_gap import drop_duplicate_days
+
+    rows = [
+        (dt.date(2020, 1, 1), {"USD": (71.3717, 1)}),
+        (dt.date(2020, 1, 2), {"USD": (71.3429, 1)}),
+    ]
+    kept, dropped = drop_duplicate_days(rows)
+    assert len(kept) == 2 and not dropped

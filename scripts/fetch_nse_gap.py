@@ -191,6 +191,24 @@ def drop_outliers(rows, history, *, before: dt.date | None = None):
     return kept, dropped
 
 
+def drop_duplicate_days(rows):
+    """Drop a day whose every value repeats the previous day's exactly.
+
+    NSE occasionally copies a row forward (30-Dec-2019 and 31-Dec-2019 come back
+    identical for all four currencies). A genuine business day never repeats all
+    four rates, so such a row is a copy artefact and is reported, not stored.
+    """
+    kept, dropped = [], []
+    previous: dict[str, tuple[float, int]] | None = None
+    for day, values in rows:
+        if previous is not None and values == previous:
+            dropped.append(f"{day}: identical to the previous day across all currencies")
+            continue
+        kept.append((day, values))
+        previous = values
+    return kept, dropped
+
+
 # --------------------------------------------------------------------------- #
 # Storage
 # --------------------------------------------------------------------------- #
@@ -303,6 +321,11 @@ def main(argv: list[str] | None = None) -> int:
     kept, dropped = drop_outliers(all_rows, history)
     print(f"  outlier guard dropped {len(dropped)} values")
     for note in dropped[:10]:
+        print(f"    dropped {note}")
+
+    kept, dupes = drop_duplicate_days(kept)
+    print(f"  duplicate-day guard dropped {len(dupes)} days")
+    for note in dupes[:10]:
         print(f"    dropped {note}")
 
     if args.dry_run:

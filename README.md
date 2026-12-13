@@ -139,7 +139,7 @@ quoted unit comes from (**JPY per 100**, **IDR per 10,000**).
 | Path | What it is |
 | --- | --- |
 | `data/reference-rate/<CCC>.xlsx` | One workbook per currency: `DATE`, `RBI REFERENCE RATE`, `UNIT (FC)`, `RATE PER 1 FC` |
-| `data/rbi_reference_rate.csv` | Tidy history, one row per currency per day |
+| `data/rbi_reference_rate.csv` | Tidy history, one row per currency per day, with a `source` column (`rbi` or `nse`) |
 | `data/pdf/<YYYY>/<MM>/rbi-<date>.html` | The official archive page for that date, kept as proof |
 
 The `RATE PER 1 FC` column normalises the quoted unit to a single unit, so JPY is
@@ -156,22 +156,44 @@ python scripts/fetch_rbi_reference_rate.py --rebuild       # offline, from the C
 
 ### Coverage
 
-The archive is backfilled from its first published table:
-
 | | |
 | --- | --- |
-| Range stored | **1998-08-25 → present** |
-| Rows per currency | **5,938** (USD, GBP, EUR, JPY); AED/IDR from 2026-01-22, RUB from 2026-09-15 |
-| Total rows | **24,240** |
+| Range stored | **1998-08-25 → present** — no gaps |
+| USD business days | **5,938** (2018–2022 portion comes from NSE) |
+| Total rows | **27,600+** |
+| Provenance | `source` column: `rbi` for the archive, `nse` for the 2018–2022 fill |
 
-The archive has two gaps of its own, and the stored data reproduces them exactly
-rather than inventing values:
+### Filling the 2018–2022 gap from NSE
 
-* **2018-07-25 → 2022-04-11** — the archive returns *"No results found"* for these
-  dates (2018 therefore stops at 128 days, 2022 resumes on 12 April). This is the
-  well-known RBI/FBIL archive gap; the numbers exist in FBIL's own series but not
-  on this page.
-* AED, IDR and RUB were added to the table much later, so they start in 2026.
+RBI's archive returns *"No results found"* for **2018-07-25 → 2022-04-11**, but
+FBIL published rates throughout and NSE republishes them as its
+**"Reference rate-FBIL"** report:
+
+```bash
+python scripts/fetch_nse_gap.py --dry-run    # report only
+python scripts/fetch_nse_gap.py              # import the whole gap
+```
+
+NSE's endpoint (`/api/historicalOR/rbi-reference-rate-stats`) caps a response at
+**70 rows**, so the script fetches **monthly** windows and stitches them
+together. NSE's USD figures are identical to RBI's on overlapping dates, which is
+what makes the fill trustworthy — and the script proves it rather than assuming:
+
+* **Overlap check** — where RBI and NSE both cover a date, the values are compared
+  and an import that disagrees entirely is refused.
+* **Outlier guard** — impossible day-to-day jumps are dropped and reported. NSE
+  does carry corrupt rows: `03-Jan-2022` reads **82.8375** against a true ~74.5,
+  and those are caught. The comparison is chronological, seeded from the rate
+  *before* the gap, not the newest stored value.
+* **Duplicate-day guard** — NSE copies rows forward (`30-Dec-2019` and
+  `31-Dec-2019` return identical figures for all four currencies, and a
+  **Sunday**, `2021-10-10`, appears with data). A day repeating every rate is a
+  copy artefact and is dropped.
+* **Provenance** — each imported row records `source=nse`, so any figure can be
+  traced to the publisher that supplied it.
+
+Note: AED, IDR and RUB were only added to the RBI table in 2026, so those
+three start there; both sources are silent on them before that.
 
 RBI publishes on Mumbai business days only, so there is no weekend or holiday
 value — use the most recent earlier date, as with SBI. If the archive's newest

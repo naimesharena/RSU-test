@@ -258,8 +258,26 @@ def load_history() -> list[dict]:
         return list(csv.DictReader(fh))
 
 
+def ensure_schema() -> None:
+    """Bring an older CSV up to the current columns (adds `source` = rbi)."""
+    if not CSV_PATH.exists() or CSV_PATH.stat().st_size == 0:
+        return
+    with CSV_PATH.open(newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        rows, fields = list(reader), (reader.fieldnames or [])
+    if "source" in fields or not rows:
+        return
+    for row in rows:
+        row.setdefault("source", "rbi")
+    with CSV_PATH.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=CSV_COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def append_history(rows) -> int:
     """Append (date, currency) pairs not already stored. Returns rows added."""
+    ensure_schema()
     history = load_history()
     seen = {(r["rate_date"], r["currency"]) for r in history}
 
