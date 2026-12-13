@@ -1,0 +1,419 @@
+#!/usr/bin/env python3
+"""
+Fetch the Reserve Bank of India (RBI) **reference rate** and store it per currency.
+
+Source (official only)
+----------------------
+https://www.rbi.org.in/Scripts/ReferenceRateArchive.aspx
+
+Since 10 July 2018 the reference rate is computed and announced by Financial
+Benchmarks India Ltd (FBIL) and republished by the RBI in its Reference Rate
+Archive, so the "RBI" and "FBIL" reference rate are the same published numbers.
+The archive is an ASP.NET form: we GET it for a fresh __VIEWSTATE, then POST a
+date range with chkAll, and read the resulting table.
+
+Reference rates differ from the SBI card rates in `fetch_sbi_tt_rate.py`:
+  * one mid-rate per business day (no buy/sell sides, no card/bill columns)
+  * ~13:30 IST publication, and nothing at all on weekends or Mumbai holidays
+  * covers a small currency set only: USD, GBP, EUR, JPY, AED, IDR, RUB
+    (JPY is quoted per 100 units, IDR per 10,000)
+
+Outputs
+-------
+data/reference-rate/<CCC>.xlsx        one workbook per currency
+data/rbi_reference_rate.csv           tidy history: one row per currency per day
+data/pdf/<YYYY>/<MM>/rbi-<date>.html  saved official page, as proof
+
+Usage
+-----
+    python scripts/fetch_rbi_reference_rate.py               # catch up recent days
+    python scripts/fetch_rbi_reference_rate.py --days 45     # wider catch-up window
+    python scripts/fetch_rbi_reference_rate.py --backfill --from 2026-01-01
+    python scripts/fetch_rbi_reference_rate.py --dry-run
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import datetime as dt
+import os
+import re
+import sys
+from pathlib import Path
+
+import requests
+
+ARCHIVE_URL = "https://www.rbi.org.in/Scripts/ReferenceRateArchive.aspx"
+FBIL_NOTE = "Computed by FBIL and republished by RBI (Reference Rate Archive)"
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+HISTORY_DIR = REPO_ROOT / "data" / "reference-rate"
+PDF_ROOT = REPO_ROOT / "data" / "pdf"
+CSV_PATH = REPO_ROOT / "data" / "rbi_reference_rate.csv"
+
+CSV_COLUMNS = ["rate_date", "currency", "unit", "rate", "captured_utc", "source_url"]
+
+# Header text looks like "USD (INR / 1 USD)" or "JPY (INR / 100 JPY)".
+_HEADER_RE = re.compile(r"INR\s*/\s*([\d,]+)\s*([A-Z]{3})", re.I)
+_DATE_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})$")
+
+CURRENCY_NAMES = {
+    "USD": "US Dollar", "GBP": "Pound Sterling", "EUR": "Euro",
+    "JPY": "Japanese Yen", "AED": "UAE Dirham", "IDR": "Indonesian Rupiah",
+    "RUB": "Russian Ruble",
+}
+
+
+class ParseError(RuntimeError):
+    pass
+
+
+def page_path_for(day: dt.date) -> Path:
+    """data/pdf/<YYYY>/<MM>/rbi-<YYYY-MM-DD>.html — the saved official page."""
+    return PDF_ROOT / f"{day:%Y}" / f"{day:%m}" / f"rbi-{day:%Y-%m-%d}.html"
+
+
+def workbook_path_for(currency: str) -> Path:
+    return HISTORY_DIR / f"{currency.upper()}.xlsx"
+
+
+# --------------------------------------------------------------------------- #
+# Fetch
+# --------------------------------------------------------------------------- #
+def _session() -> requests.Session:
+    s = requests.Session()
+    s.headers.update({
+        "User-Agent": ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"),
+        "Accept": "text/html,application/xhtml+xml,*/*",
+        "Accept-Language": "en-IN,en;q=0.9",
+    })
+    return s
+
+
+def _hidden_fields(html: str) -> dict[str, str]:
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html, "html.parser")
+    return {
+        i["name"]: (i.get("value") or "")
+        for i in soup.find_all("input", {"type": "hidden"})
+        if i.get("name")
+    }
+
+
+def fetch_range(start: dt.date, end: dt.date, *, timeout: int = 90) -> tuple[list, str]:
+    """POST a date range to the RBI archive and parse the reference-rate table.
+
+    Returns (rows, html) where each row is (date, {code: (rate, unit)}).
+    """
+    s = _session()
+    page = s.get(ARCHIVE_URL, timeout=timeout)
+    page.raise_for_status()
+
+    data = _hidden_fields(page.text)
+    data.update({
+        "chkAll": "on",
+        "txtFromDate": start.strftime("%d/%m/%Y"),
+        "txtToDate": end.strftime("%d/%m/%Y"),
+        "btnSubmit": "GO",
+        "UsrFontCntr$txtSearch": "",
+    })
+    resp = s.post(ARCHIVE_URL, data=data, timeout=timeout)
+    resp.raise_for_status()
+
+    return parse_table(resp.text), resp.text
+
+
+def parse_table(html: str) -> list:
+    """Parse the RBI result table out of the archive page."""
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html, "html.parser")
+
+    target = None
+    for table in soup.find_all("table"):
+        rows = table.find_all("tr")
+        if not rows:
+            continue
+        header_text = rows[0].get_text(" ")
+        if "Date" in header_text and _HEADER_RE.search(header_text):
+            target = table
+            break
+
+    if target is None:
+        raise ParseError("Reference-rate result table not found on the RBI page")
+
+    rows = target.find_all("tr")
+    header_cells = [c.get_text(" ", strip=True) for c in rows[0].find_all(["td", "th"])]
+
+    # column index -> (currency code, unit)
+    columns: dict[int, tuple[str, int]] = {}
+    for idx, text in enumerate(header_cells):
+        m = _HEADER_RE.search(text)
+        if m:
+            unit = int(m.group(1).replace(",", ""))
+            columns[idx] = (m.group(2).upper(), unit)
+    if not columns:
+        raise ParseError("Could not map any currency columns from the RBI table header")
+
+    parsed = []
+    for row in rows[1:]:
+        cells = [c.get_text(" ", strip=True) for c in row.find_all(["td", "th"])]
+        if not cells:
+            continue
+        d = _DATE_RE.match(cells[0].strip())
+        if not d:
+            continue
+        day, month, year = (int(x) for x in d.groups())
+        try:
+            rate_date = dt.date(year, month, day)
+        except ValueError:
+            continue
+
+        values: dict[str, tuple[float, int]] = {}
+        for idx, (code, unit) in columns.items():
+            if idx >= len(cells):
+                continue
+            raw = cells[idx].replace(",", "").strip()
+            if not raw or raw in {"-", "--"}:
+                continue
+            try:
+                values[code] = (float(raw), unit)
+            except ValueError:
+                continue
+        if values:
+            parsed.append((rate_date, values))
+
+    if not parsed:
+        raise ParseError("RBI returned no reference-rate rows for the requested range")
+
+    # Sanity: the reference rate must be plausible for USD.
+    for _, values in parsed:
+        if "USD" in values:
+            usd = values["USD"][0]
+            if not 40 <= usd <= 150:
+                raise ParseError(f"USD reference rate {usd} looks wrong; refusing to record it")
+            break
+
+    return parsed
+
+
+# --------------------------------------------------------------------------- #
+# Storage
+# --------------------------------------------------------------------------- #
+def load_history() -> list[dict]:
+    if not CSV_PATH.exists():
+        return []
+    with CSV_PATH.open(newline="", encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
+def append_history(rows) -> int:
+    """Append (date, currency) pairs not already stored. Returns rows added."""
+    history = load_history()
+    seen = {(r["rate_date"], r["currency"]) for r in history}
+
+    captured = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
+    new_rows = []
+    for rate_date, values in sorted(rows):
+        for code in sorted(values):
+            if (rate_date.isoformat(), code) in seen:
+                continue
+            rate, unit = values[code]
+            new_rows.append({
+                "rate_date": rate_date.isoformat(),
+                "currency": code,
+                "unit": unit,
+                "rate": f"{rate:g}",
+                "captured_utc": captured,
+                "source_url": ARCHIVE_URL,
+            })
+
+    if not new_rows:
+        return 0
+
+    CSV_PATH.parent.mkdir(parents=True, exist_ok=True)
+    fresh = not CSV_PATH.exists() or CSV_PATH.stat().st_size == 0
+    with CSV_PATH.open("a", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=CSV_COLUMNS)
+        if fresh:
+            writer.writeheader()
+        writer.writerows(new_rows)
+    return len(new_rows)
+
+
+COLUMNS = ["DATE", "RBI REFERENCE RATE", "UNIT (FC)", "RATE PER 1 FC"]
+
+
+def _write_currency_workbook(code: str, rows: list[dict]) -> Path:
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    unit = int(rows[0]["unit"]) if rows else 1
+    name = CURRENCY_NAMES.get(code, code)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = code
+    ws.append(COLUMNS)
+    for r in rows:
+        rate = float(r["rate"])
+        ws.append([
+            dt.date.fromisoformat(r["rate_date"]),
+            rate,
+            int(r["unit"]),
+            rate / int(r["unit"]),   # normalised INR per 1 unit of the currency
+        ])
+
+    bold = Font(bold=True)
+    fill = PatternFill("solid", fgColor="DDEBF7")
+    for col in range(1, len(COLUMNS) + 1):
+        cell = ws.cell(row=1, column=col)
+        cell.font = bold
+        cell.fill = fill
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    for cell in ws["A"][1:]:
+        cell.number_format = "DD-MM-YYYY"
+    for row in ws.iter_rows(min_row=2, min_col=2, max_col=2):
+        for cell in row:
+            cell.number_format = "0.0000"
+    for row in ws.iter_rows(min_row=2, min_col=4, max_col=4):
+        for cell in row:
+            cell.number_format = "0.00000000"
+    for i, w in enumerate([14, 20, 12, 16], start=1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(COLUMNS))}{max(ws.max_row, 1)}"
+
+    about = wb.create_sheet("About")
+    scale = (f"Published per {unit:,} units" if unit != 1 else "INR per 1 unit")
+    for row in [
+        ["Currency", f"{code} — {name}"],
+        ["Rate type", "RBI / FBIL reference rate (mid-rate; no buy or sell side)"],
+        ["Source", "Reserve Bank of India — Reference Rate Archive"],
+        ["Source URL", ARCHIVE_URL],
+        ["Computation", FBIL_NOTE],
+        ["Publication", "Each Mumbai business day at about 13:30 IST; no weekend or holiday value"],
+        ["Quoted unit", scale],
+        ["Columns", "RBI REFERENCE RATE is as published; RATE PER 1 FC normalises any unit to one unit"],
+        ["Updates", "Daily on business days via .github/workflows/rbi-reference-rate.yml"],
+        ["Rows", len(rows)],
+        ["Range", f"{rows[0]['rate_date']} to {rows[-1]['rate_date']}" if rows else "no data yet"],
+        ["Not the same as SBI TT", "Rule 115/Rule 206 name the SBI TT buying rate, not this reference rate"],
+    ]:
+        about.append(row)
+    about.column_dimensions["A"].width = 22
+    about.column_dimensions["B"].width = 100
+    for cell in about["A"][:]:
+        cell.font = bold
+    for row in about.iter_rows():
+        for cell in row:
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+
+    path = workbook_path_for(code)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(path)
+    return path
+
+
+def build_workbooks(history: list[dict] | None = None) -> list[Path]:
+    history = history if history is not None else load_history()
+    history.sort(key=lambda r: (r["rate_date"], r["currency"]))
+
+    by_currency: dict[str, list[dict]] = {}
+    for row in history:
+        by_currency.setdefault(row["currency"].upper(), []).append(row)
+
+    return [_write_currency_workbook(code, rows)
+            for code, rows in sorted(by_currency.items())]
+
+
+# --------------------------------------------------------------------------- #
+# CLI
+# --------------------------------------------------------------------------- #
+def _iso_date(value: str) -> dt.date:
+    try:
+        return dt.date.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected YYYY-MM-DD, got {value!r}")
+
+
+def _save_proof(rows, html: str) -> Path | None:
+    if not rows:
+        return None
+    latest = max(d for d, _ in rows)
+    path = page_path_for(latest)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(html, encoding="utf-8")
+    return path
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Fetch the RBI reference rate")
+    ap.add_argument("--days", type=int, default=30,
+                    help="how many days back to catch up (default 30)")
+    ap.add_argument("--backfill", action="store_true",
+                    help="fetch the whole range from --from to today")
+    ap.add_argument("--from", dest="from_date", type=_iso_date,
+                    help="start date for --backfill (YYYY-MM-DD)")
+    ap.add_argument("--dry-run", action="store_true", help="parse but write nothing")
+    ap.add_argument("--rebuild", action="store_true",
+                    help="rebuild workbooks from the CSV, no download")
+    args = ap.parse_args(argv)
+
+    if args.rebuild:
+        written = build_workbooks()
+        print(f"Rebuilt {len(written)} workbooks in {HISTORY_DIR.relative_to(REPO_ROOT)}/")
+        return 0
+
+    today = dt.date.today()
+    if args.backfill:
+        if not args.from_date:
+            ap.error("--backfill needs --from YYYY-MM-DD")
+        start = args.from_date
+    else:
+        start = today - dt.timedelta(days=args.days)
+    end = today
+
+    print(f"RBI reference rate: requesting {start} .. {end}")
+    rows, html = fetch_range(start, end)
+    print(f"  official rows returned: {len(rows)} "
+          f"({min(d for d, _ in rows)} to {max(d for d, _ in rows)})")
+
+    codes = sorted({c for _, v in rows for c in v})
+    latest_date, latest = max(rows, key=lambda r: r[0])
+    print(f"  currencies: {', '.join(codes)}")
+    for code in ("USD", "EUR", "GBP", "JPY"):
+        if code in latest:
+            rate, unit = latest[code]
+            print(f"  {latest_date} {code}: {rate:g}  (INR per {unit:,})")
+
+    if args.dry_run:
+        print("Dry run: nothing written.")
+        return 0
+
+    added = append_history(rows)
+    written = build_workbooks()
+    proof = _save_proof(rows, html)
+    if proof:
+        print(f"  page saved: {proof.relative_to(REPO_ROOT)}")
+
+    gh_output = os.environ.get("GITHUB_OUTPUT")
+    if gh_output:
+        with open(gh_output, "a", encoding="utf-8") as fh:
+            fh.write(f"latest_date={latest_date}\n")
+            fh.write(f"rows_added={added}\n")
+
+    if added:
+        print(f"Added {added} rows to {CSV_PATH.relative_to(REPO_ROOT)}")
+    else:
+        print("No new reference-rate rows — history unchanged.")
+    print(f"Workbooks: {len(written)} in {HISTORY_DIR.relative_to(REPO_ROOT)}/")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
