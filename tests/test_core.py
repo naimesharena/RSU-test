@@ -3,9 +3,47 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 from openpyxl import Workbook, load_workbook
-from app.core import make_output, _extract_pdf_stock_positions, _extract_pdf_cash_events, read_holding_files
+from app.core import (make_output, _extract_pdf_stock_positions, _extract_pdf_cash_events,
+                      read_holding_files, load_repository_rates, lookup_repository_rate)
 
 class CoreTests(unittest.TestCase):
+    def test_repo_rate_priority_and_rbi_fallback(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);sbi_dir=root/"SBI-TT-rate";rbi_dir=root/"RBI-reference-rate"
+            sbi_dir.mkdir();rbi_dir.mkdir()
+            wb=Workbook();ws=wb.active;ws.title="USD"
+            ws.append(["DATE","CARD TIME","TT BUY","TT SELL"])
+            ws.append([datetime(2025,7,30),"15:00",88,89])
+            wb.save(sbi_dir/"USD.xlsx")
+            wb=Workbook();ws=wb.active;ws.title="USD"
+            ws.append(["DATE","RBI REFERENCE RATE","UNIT (FC)","RATE PER 1 FC"])
+            ws.append([datetime(2025,7,31),95,1,95])
+            wb.save(rbi_dir/"USD.xlsx")
+            sbi,rbi,issues=load_repository_rates(root,"USD")
+            self.assertFalse(any(i.area=="SBI TT Feed" and i.severity=="Error" for i in issues))
+            point,source=lookup_repository_rate(sbi,rbi,datetime(2025,7,31).date())
+            self.assertEqual(point[0].isoformat(),"2025-07-30")
+            self.assertEqual(point[1],88)
+            self.assertEqual(source,"SBI TT BUY") # do not silently substitute same-day RBI mid-rate
+            point,source=lookup_repository_rate([],rbi,datetime(2025,7,31).date())
+            self.assertEqual(point[1],95)
+            self.assertEqual(source,"RBI reference fallback")
+
+    def test_optional_sources_still_generate_review_workbook(self):
+        with tempfile.TemporaryDirectory() as d:
+            out=Path(d)/"draft.xlsx"
+            result=make_output(fy_start=2025,output_path=str(out))
+            self.assertTrue(out.exists())
+            self.assertEqual(result["lots"],0)
+            wb=load_workbook(out,data_only=True)
+            self.assertEqual(len(wb.sheetnames),11)
+            report=" ".join(str(c.value) for row in wb["Error Report"].iter_rows() for c in row if c.value)
+            self.assertIn("No G&L sale workbook supplied",report)
+            self.assertIn("No PDF statements supplied",report)
+            self.assertIsNone(wb["Tax Summary"]["B4"].value) # no G&L source is not a zero gain result
+            self.assertIsNone(wb["Tax Summary"]["B5"].value) # no PDF input is not a zero-income result
+            wb.close()
+
     def test_pdf_positions_parse_statement_date_and_share_total(self):
         text=("CLIENT STATEMENT For the Period November 1- December31, 2025 Page 8 of 10\\n"
               "Security Description Quantity Share Price Total Cost Market Value Gain/(Loss)\\n"

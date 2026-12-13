@@ -84,15 +84,115 @@ def lookup_rate(series, target: date, mode="on_or_before"):
     return qualifying[-1] if qualifying else None
 
 
+def normalize_data_root(path: str | Path | None):
+    """Accept either the repository root or its `data/` directory."""
+    if not path:return None
+    candidate=Path(path).expanduser().resolve()
+    if (candidate/"SBI-TT-rate").is_dir() or (candidate/"stock-history").is_dir():return candidate
+    if (candidate/"data").is_dir():return candidate/"data"
+    return candidate
+
+
+def discover_repo_data_root():
+    root=Path(__file__).resolve().parents[1]
+    for candidate in (root/"data",root):
+        if (candidate/"SBI-TT-rate").is_dir() or (candidate/"stock-history").is_dir():return candidate
+    return None
+
+
+def load_repository_rates(data_root: str | Path | None, currency="USD"):
+    """Load SBI TT BUY and RBI reference data from the daily-feed repository.
+
+    Returns (sbi, rbi, issues). Each point is (date, INR per one FC unit, sheet row).
+    SBI's latest card is preferred; rates on a date are ordered by card timestamp.
+    RBI is retained only as a marked fallback when no SBI rate exists on/before
+    the requested reference date. RBI reference is not equivalent to the tax TT rate.
+    """
+    root=normalize_data_root(data_root); currency=currency.upper(); sbi=[];rbi=[];issues=[]
+    if not root:
+        return sbi,rbi,[Issue("Review","Daily Rate Feed","No repository data folder selected or found.")]
+    sbi_path=root/"SBI-TT-rate"/f"{currency}.xlsx"
+    if sbi_path.exists():
+        try:
+            wb=load_workbook(sbi_path,data_only=True,read_only=True)
+            ws=wb[currency] if currency in wb.sheetnames else wb[wb.sheetnames[0]]
+            rows=rows_from_sheet(ws)
+            header_i,headers=find_header(rows,["DATE","TT BUY"])
+            ix={h:i for i,h in enumerate(headers) if h}
+            di=next((i for i,h in enumerate(headers) if h=="date"),None)
+            vi=next((i for i,h in enumerate(headers) if h=="ttbuy"),None)
+            ti=next((i for i,h in enumerate(headers) if h=="cardtime"),None)
+            if header_i is None or di is None or vi is None:
+                issues.append(Issue("Review","SBI TT Feed",f"Could not find DATE and TT BUY columns in {sbi_path}."))
+            else:
+                points=[]
+                for row_no,row in enumerate(rows[header_i+1:],header_i+2):
+                    d=as_date(row[di] if di<len(row) else None);v=num(row[vi] if vi<len(row) else None)
+                    if not d or not v or v<=0:continue
+                    stamp=str(row[ti] or "") if ti is not None and ti<len(row) else ""
+                    points.append((d,stamp,v,row_no))
+                # SBI quotes JPY/THB/KRW per 100 units; normalize to INR per 1 FC.
+                divisor=100 if currency in {"JPY","THB","KRW"} else 1
+                points.sort(key=lambda p:(p[0],p[1],p[3]))
+                sbi=[(d,v/divisor,row_no) for d,stamp,v,row_no in points]
+            wb.close()
+        except Exception as exc:issues.append(Issue("Error","SBI TT Feed",str(exc),str(sbi_path)))
+    else:issues.append(Issue("Review","SBI TT Feed",f"No SBI TT workbook for {currency} was found.",str(sbi_path)))
+    rbi_path=root/"RBI-reference-rate"/f"{currency}.xlsx"
+    if rbi_path.exists():
+        try:
+            wb=load_workbook(rbi_path,data_only=True,read_only=True)
+            ws=wb[currency] if currency in wb.sheetnames else wb[wb.sheetnames[0]]
+            rows=rows_from_sheet(ws);header_i,headers=find_header(rows,["DATE","RATE PER 1 FC"])
+            if header_i is None:header_i,headers=find_header(rows,["DATE","RBI REFERENCE RATE"])
+            ix={h:i for i,h in enumerate(headers) if h}
+            di=next((i for i,h in enumerate(headers) if h=="date"),None)
+            vi=next((i for i,h in enumerate(headers) if h=="rateper1fc"),None)
+            raw_i=next((i for i,h in enumerate(headers) if h=="rbireferencerate"),None)
+            unit_i=next((i for i,h in enumerate(headers) if h=="unitfc"),None)
+            if header_i is None or di is None or (vi is None and raw_i is None):
+                issues.append(Issue("Review","RBI Reference Feed",f"Could not find a usable date/rate column in {rbi_path}."))
+            else:
+                for row_no,row in enumerate(rows[header_i+1:],header_i+2):
+                    d=as_date(row[di] if di<len(row) else None)
+                    value=num(row[vi] if vi is not None and vi<len(row) else None)
+                    if value is None and raw_i is not None:
+                        value=num(row[raw_i] if raw_i<len(row) else None)
+                        unit=num(row[unit_i] if unit_i is not None and unit_i<len(row) else 1) or 1
+                        value=value/unit if value is not None else None
+                    if d and value and value>0:rbi.append((d,value,row_no))
+            wb.close();rbi.sort()
+        except Exception as exc:issues.append(Issue("Error","RBI Reference Feed",str(exc),str(rbi_path)))
+    else:issues.append(Issue("Review","RBI Reference Feed",f"No RBI reference workbook for {currency} was found.",str(rbi_path)))
+    return sbi,rbi,issues
+
+
+def lookup_repository_rate(sbi_rates, rbi_rates, target: date):
+    """SBI TT BUY is primary; RBI is a marked fallback only if no prior SBI exists.
+
+    When SBI has no quote on the target date, use the latest prior SBI business-day
+    quote before consulting RBI. This respects the source repository's Rule 115 note
+    and prevents a same-day RBI mid-rate from silently replacing an earlier SBI TT rate.
+    """
+    point=lookup_rate(sbi_rates,target)
+    if point:return point,"SBI TT BUY"
+    point=lookup_rate(rbi_rates,target)
+    return (point,"RBI reference fallback") if point else (None,None)
+
+
 def read_gl_files(paths: list[str]):
     records=[]; issues=[]
     # Expanded brokerage exports: data rows identified by Record Type=Sell and named columns.
     for path in paths:
-        wb=load_workbook(path,data_only=True,read_only=True)
+        try:wb=load_workbook(path,data_only=True,read_only=True)
+        except Exception as exc:
+            issues.append(Issue("Error","G&L Import",str(exc),path));continue
+        matched=False
         for ws in wb.worksheets:
             rows=rows_from_sheet(ws)
             header_i,headers=find_header(rows,["Record Type","Date Acquired","Adjusted Cost Basis","Total Proceeds"])
             if header_i is None: continue
+            matched=True
             ix={h:i for i,h in enumerate(headers) if h}
             def col(*names):
                 for name in names:
@@ -112,6 +212,7 @@ def read_gl_files(paths: list[str]):
                     issues.append(Issue("Review","G&L Import",f"Incomplete transaction at {ws.title}!row {rn}.",path)); continue
                 records.append({"symbol":str(get("symbol") or "").strip().upper(),"plan":get("plan"),"quantity":qty,"acquired":acq,"basis_usd":basis,"sold":sold,"proceeds_usd":proceeds,"source":f"{Path(path).name} | {ws.title}!row {rn}"})
         wb.close()
+        if not matched:issues.append(Issue("Review","G&L Import","No worksheet with supported G&L Expanded sale columns was found.",path))
     return records,issues
 
 
@@ -263,26 +364,47 @@ def pdf_extract(paths, symbols=("AMD","QCOM")):
     return extracted,issues,stock_positions,cash_events
 
 
-def make_output(*, fy_start: int, gl_paths: list[str], holding_paths: list[str], market_path: str,
-                market_sheets: dict[str,str], rate_path: str, rate_sheet: str,
-                rate_date_col: int, rate_value_col: int, pdf_paths: list[str], output_path: str,
+def make_output(*, fy_start: int, gl_paths: list[str] | None = None, holding_paths: list[str] | None = None,
+                market_path: str | None = None, market_sheets: dict[str,str] | None = None,
+                rate_path: str | None = None, rate_sheet: str = "", rate_date_col: int = 1,
+                rate_value_col: int = 2, pdf_paths: list[str] | None = None, output_path: str,
+                data_root: str | None = None, rate_currency: str = "USD", use_repo_rates: bool = False,
                 rate_rule: str="preceding month-end"):
     fy_start_date=date(fy_start,4,1); fy_end=date(fy_start+1,3,31)
     cy_start=date(fy_start,1,1); cy_end=date(fy_start,12,31)
-    issues=[]
+    issues=[];gl_paths=gl_paths or [];holding_paths=holding_paths or [];pdf_paths=pdf_paths or [];market_sheets=market_sheets or {}
+    data_root=normalize_data_root(data_root)
+    if data_root and not market_path:
+        bundled_market=data_root/"stock-history"/"US_Stock_History.xlsx"
+        if bundled_market.exists():market_path=str(bundled_market)
     sale_lots,more=read_gl_files(gl_paths); issues.extend(more)
     open_lots,holding_issues=read_holding_files(holding_paths);issues.extend(holding_issues)
     lots=sale_lots+open_lots
+    if not gl_paths:issues.append(Issue("Review","G&L Import","No G&L sale workbook supplied; Capital Gains will be empty unless another supported transaction source is provided."))
     if not holding_paths:
-        issues.append(Issue("Review","FA Completeness","No ByStatus Sellable workbook was selected. Unsold acquisition lots cannot be reconstructed from G&L sale rows alone."))
+        issues.append(Issue("Review","FA Completeness","No ByStatus Sellable workbook supplied. FA/AL share lots may be incomplete; the report will still be generated."))
+    if not pdf_paths:
+        issues.append(Issue("Review","PDF Extraction","No PDF statements supplied. PDF income extraction and statement-date balance reconciliation will be empty."))
     issues.extend([
         Issue("Review","FA Completeness","ByStatus is a point-in-time source. Historical holdings are reconstructed from acquisition lots and G&L sales, then compared with dated PDF statement balances; investigate every mismatch and any sale/transfer missing from G&L."),
         Issue("Review","Other Income / FTC","Only identifiable E*TRADE cash-flow interest/dividend/withholding rows are automated. Review other foreign income, tax-credit evidence, DTAA/Form 67 and Schedule TR manually."),
         Issue("Review","Formula Audit","Source formula-by-formula validation is not connected. The source calculation sheet is not copied; compare its formulas and results manually."),
     ])
-    try: rates=load_rate_series(rate_path,rate_sheet,rate_date_col,rate_value_col)
-    except Exception as exc: raise ValueError(f"Cannot read INR rate series: {exc}")
-    if not rates: issues.append(Issue("Error","INR Working","No valid date/rate rows were found."))
+    rates=[];sbi_rates=[];rbi_rates=[]
+    if use_repo_rates:
+        if rate_currency.upper()!="USD":
+            issues.append(Issue("Error","INR Working",f"This calculator's source amounts are USD, but {rate_currency.upper()} feed was selected. USD/INR conversions are left blank."))
+        else:
+            sbi_rates,rbi_rates,rate_issues=load_repository_rates(data_root,"USD")
+            issues.extend(rate_issues)
+        if not sbi_rates and not rbi_rates:
+            issues.append(Issue("Error","INR Working","Repository rate feeds did not provide any usable rates; INR outputs will remain blank."))
+    elif rate_path:
+        try:rates=load_rate_series(rate_path,rate_sheet,rate_date_col,rate_value_col)
+        except Exception as exc:issues.append(Issue("Error","INR Working",f"Cannot read selected rate workbook: {exc}",str(rate_path)))
+        if not rates:issues.append(Issue("Error","INR Working","No valid date/rate rows were found; INR outputs will remain blank."))
+    else:
+        issues.append(Issue("Review","INR Working","No rate workbook or repository feed selected; INR outputs will remain blank."))
     symbols=sorted({x['symbol'] for x in lots if x['symbol']})
     pdf_rows,pdf_issues,pdf_positions,pdf_cash_events=pdf_extract(pdf_paths,symbols); issues.extend(pdf_issues)
     # Deduplicate identical activity rows if statements overlap, retaining a source reference.
@@ -310,13 +432,24 @@ def make_output(*, fy_start: int, gl_paths: list[str], holding_paths: list[str],
             else:price_data[sym]=series;price_sheets[sym]=sheet
         except Exception as exc: issues.append(Issue("Error","Market Data",f"{sym}: {exc}",sheet))
 
+    rate_audit={};rbi_fallbacks={}
     def rate_for(d, preceding=False):
-        target=d
-        if preceding:
-            # Match the user's existing workbook methodology: last populated rate on/before
-            # the last day of the month before the transaction month.
-            target=date(d.year,d.month,1)-timedelta(days=1)
-        return lookup_rate(rates,target)
+        if d is None:return None
+        target=date(d.year,d.month,1)-timedelta(days=1) if preceding else d
+        if use_repo_rates:
+            point,feed_source=lookup_repository_rate(sbi_rates,rbi_rates,target)
+            source=f"{feed_source} ({rate_currency.upper()})" if feed_source else "No repository rate"
+            if feed_source=="RBI reference fallback" and point is not None:rbi_fallbacks[target]=point[0]
+        else:
+            point=lookup_rate(rates,target)
+            source=f"Custom workbook: {Path(rate_path).name} | {rate_sheet}" if rate_path else "No rate source"
+        if point is None:return None
+        result=(point[0],point[1],point[2],source)
+        method=("SBI TT BUY; latest card on/before reference date" if source.startswith("SBI") else
+                "RBI reference fallback; no SBI TT BUY rate on/before reference date" if source.startswith("RBI") else rate_rule)
+        key=(d,target,result[0],result[1],source,result[2])
+        rate_audit[key]=["Currency conversion lookup",d,result[0],result[1],source,result[2],method]
+        return result
     def price_for(sym,d,field="close"):
         hits=[x for x in price_data.get(sym,[]) if x[0]<=d]
         return hits[-1] if hits else None
@@ -429,6 +562,8 @@ def make_output(*, fy_start: int, gl_paths: list[str], holding_paths: list[str],
         reconciliation.append([sym,dt,position["source"],"PDF statement shares",position["shares"],reconstructed,diff,"Reconstructed lot balance: ByStatus candidate lots + G&L sale dates"])
         if abs(diff)>0.001:
             issues.append(Issue("Review","PDF / Holding Reconciliation",f"{sym} share mismatch at {dt}: reconstructed {reconstructed:g}, PDF statement {position['shares']:g}, difference {diff:g}.",position["source"]))
+    for target,used_date in sorted(rbi_fallbacks.items()):
+        issues.append(Issue("Review","RBI Rate Fallback",f"No SBI TT BUY rate was available on/before {target}; RBI reference rate dated {used_date} was used as a clearly marked fallback. RBI reference is not the SBI TT tax rate; review/replace before filing."))
 
     wb=Workbook(); wb.remove(wb.active)
     navy="17365D"; blue="D9EAF7"; green="E2F0D9"; red="FCE4D6"; white="FFFFFF"
@@ -479,22 +614,17 @@ def make_output(*, fy_start: int, gl_paths: list[str], holding_paths: list[str],
     add_sheet("Capital Gains","CAPITAL GAINS — INDEPENDENT INR WORKING",["Symbol","Date Acquired","Date Sold","Quantity","Cost Basis USD","Acquisition FX","FX Date","Cost INR","Proceeds USD","Sale FX","FX Date","Sale INR","Gain / (Loss) INR","Holding Days","Indicative Holding Period","Source Reference"],[[x[k] for k in ["symbol","acquired","sold","quantity","cost_usd","buy_rate","buy_rate_date","cost_inr","proceeds_usd","sale_rate","sale_rate_date","sale_inr","gain","holding_days","classification","source"]] for x in cg],f"Financial year {fy_start_date} to {fy_end}. FX follows the source workbook's preceding-month-end rule; verify it against the applicable statutory conversion rule.")
     add_sheet("Dividend","DIVIDEND INCOME",["Issuer","Payment / Activity Date","Gross Dividend FC","Foreign Tax Withheld FC","Net Dividend FC","Currency","FX Rate","FX Reference Date","Gross Dividend INR","Net Dividend INR","Tax Withheld INR","PDF Source Reference"],dividend_rows,"PDF cash-flow rows are extracted as reported; FX uses the prior-month-end rate selected from the supplied workbook. No tax rate is assumed.")
     add_sheet("Other Income","OTHER FOREIGN INCOME",["Income Type","Date","Gross FC","Foreign Tax Withheld FC","Currency","FX Rate","FX Reference Date","Gross INR","Tax INR","Classification / Review","PDF Source Reference"],other_income_rows,"Interest Income and any unmatched withholding parsed from PDF cash-flow activity; confirm completeness, source and Indian tax treatment.")
-    fx_rows=[["Capital-gain acquisition",x['acquired'],x['buy_rate_date'],x['buy_rate'],f"{Path(rate_path).name} | {rate_sheet}",None,rate_rule] for x in cg]
-    fx_rows += [["Capital-gain sale",x['sold'],x['sale_rate_date'],x['sale_rate'],f"{Path(rate_path).name} | {rate_sheet}",None,rate_rule] for x in cg]
-    fx_rows += [["Dividend income",r[1],r[7],r[6],f"{Path(rate_path).name} | {rate_sheet}",None,"Prior month-end rate per source workbook method"] for r in dividend_rows]
-    fx_rows += [["Other income",r[1],r[6],r[5],f"{Path(rate_path).name} | {rate_sheet}",None,"Prior month-end rate per source workbook method"] for r in other_income_rows]
-    fx_rows += [["FA acquisition cost",x['acquired'],x['acquisition_fx_date'],x['acquisition_fx'],f"{Path(rate_path).name} | {rate_sheet}",None,rate_rule] for x in fa if x['acquisition_fx'] is not None]
-    fx_rows += [["FA sale consideration",x['sold'],x['sale_fx_date'],x['sale_fx'],f"{Path(rate_path).name} | {rate_sheet}",None,rate_rule] for x in fa if x['sale_fx'] is not None]
-    fx_rows += [["FA peak closing price",x.get('peak_date'),x.get('peak_rate_date'),x.get('peak_rate'),f"{Path(rate_path).name} | {rate_sheet}",None,"Prior month-end rate per source workbook method"] for x in fa if x.get('peak_rate') is not None]
-    fx_rows += [["FA closing valuation",cy_end,x['rate_date'],x['rate'],f"{Path(rate_path).name} | {rate_sheet}",None,"On or before valuation date"] for x in fa if x['rate'] is not None]
-    add_sheet("INR Working","INR CONVERSION AUDIT",["Purpose","Date / Value Date","Reference Date Used","USD/INR","Rate Source","Rate Sheet Row","Method"],fx_rows,f"Selected rate workbook {Path(rate_path).name}; selected sheet {rate_sheet}; date column {rate_date_col}, rate column {rate_value_col}. Peak, dividend and other-income conversions use the prior-month-end source-workbook method.")
+    fx_rows=list(rate_audit.values())
+    rate_caption=(f"Daily repository feeds: {data_root} | currency {rate_currency.upper()} | SBI TT BUY primary, RBI reference fallback only if no prior SBI rate exists." if use_repo_rates else (f"Custom rate workbook: {Path(rate_path).name} | sheet {rate_sheet}" if rate_path else "No exchange-rate source selected; conversions with missing rates remain blank."))
+    add_sheet("INR Working","INR CONVERSION AUDIT",["Purpose","Date / Value Date","Reference Date Used","USD/INR","Rate Source","Rate Sheet Row","Method"],fx_rows,f"{rate_caption} Source-workbook conversion dates follow {rate_rule}; repository feeds use the latest SBI card on/before each reference date.")
     add_sheet("Stock Transactions","CONSOLIDATED STOCK TRANSACTIONS",["Symbol","Plan","Acquisition Date","Quantity","Adjusted Cost Basis FC","Sale Date","Sale Proceeds FC","Source Reference"],transactions,"Imported from selected transaction/G&L worksheets; original rows are traceable.")
     add_sheet("PDF Extraction","PDF TEXT & CASH-FLOW EXTRACTION",["PDF File","Page","Extracted Text / Parsed Activity","Status"],pdf_rows,"Statement page text is retained. Identified cash-flow activity rows are appended and used for Dividend/Other Income; verify all parsed rows. Scanned pages need OCR/manual review.")
     add_sheet("Reconciliation","SOURCE / CALCULATION RECONCILIATION",["Symbol","Date","Source Reference","Field","Original Value","Independent Value","Difference","Calculation / Review Note"],reconciliation,"The calculation sheet is not imported as a calculation source; supply it separately for a cell-by-cell formula audit.")
-    gross_dividend_inr=sum(r[8] or 0 for r in dividend_rows)
-    gross_other_income_inr=sum(r[7] or 0 for r in other_income_rows)
-    foreign_tax_inr=sum(r[10] or 0 for r in dividend_rows)+sum(r[8] or 0 for r in other_income_rows)
-    add_sheet("Tax Summary","TAX SUMMARY — REVIEW BEFORE FILING",["Item","Amount INR","Basis / Limitation"],[["Capital gains (computed from available in-year sales)",sum(x['gain'] or 0 for x in cg),"Excludes rows with missing rates; verify source statement completeness"],["Gross dividend income",gross_dividend_inr,"Extracted from PDF Qualified Dividend activity; validate payment dates and completeness"],["Gross other income (interest)",gross_other_income_inr,"Extracted from PDF Interest Income activity; tax classification requires review"],["Foreign tax withheld in source PDFs",foreign_tax_inr,"Source withholding only; not a computed/approved FTC claim"],["Foreign tax credit claim",None,"Form 67 / Schedule TR reconciliation not calculated without DTAA and tax-payment review"],["Tax liability",None,"Not calculated; tax rates and taxpayer facts require professional review"]],"No Indian tax rate or FTC eligibility is assumed. Confirm statutory treatment, conversion rules, Form 67 and applicable AY instructions.",False)
+    cg_total=(sum(x['gain'] for x in cg) if gl_paths and all(x['gain'] is not None for x in cg) else None)
+    gross_dividend_inr=(sum(r[8] for r in dividend_rows if r[8] is not None) if pdf_paths and all(r[8] is not None for r in dividend_rows) else None)
+    gross_other_income_inr=(sum(r[7] for r in other_income_rows if r[7] is not None) if pdf_paths and all(r[7] is not None for r in other_income_rows) else None)
+    foreign_tax_inr=(sum(r[10] or 0 for r in dividend_rows)+sum(r[8] or 0 for r in other_income_rows) if pdf_paths and all((r[10] is not None) for r in dividend_rows) and all((r[8] is not None) for r in other_income_rows) else None)
+    add_sheet("Tax Summary","TAX SUMMARY — REVIEW BEFORE FILING",["Item","Amount INR","Basis / Limitation"],[["Capital gains (computed from available in-year sales)",cg_total,"Blank if G&L is missing or any in-year sale lacks conversion rates; verify source statement completeness"],["Gross dividend income",gross_dividend_inr,"Blank if PDFs are missing or any extracted dividend lacks FX; validate statement completeness"],["Gross other income (interest)",gross_other_income_inr,"Blank if PDFs are missing or any extracted income lacks FX; tax classification requires review"],["Foreign tax withheld in source PDFs",foreign_tax_inr,"Blank if PDFs are missing or any extracted withholding lacks FX; not a computed/approved FTC claim"],["Foreign tax credit claim",None,"Form 67 / Schedule TR reconciliation not calculated without DTAA and tax-payment review"],["Tax liability",None,"Not calculated; tax rates and taxpayer facts require professional review"]],"No Indian tax rate or FTC eligibility is assumed. Confirm statutory treatment, conversion rules, Form 67 and applicable AY instructions.",False)
     add_sheet("Error Report","VALIDATION & ERROR REPORT",["Severity","Area","Issue","Source Reference"],[[x.severity,x.area,x.message,x.source] for x in issues] or [["Info","Validation","No automatic validation issues detected; human review still required.",""]],"Missing values are flagged, never replaced with invented rates or rates/tax assumptions.")
     # Helpful numeric formatting across date / rate tabs and obvious status colors.
     for ws in wb.worksheets:
