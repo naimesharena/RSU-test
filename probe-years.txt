@@ -1,0 +1,18 @@
+fetch_range raised: ParseError USD reference rate 39.41 looks wrong; refusing to record it
+POST bytes: 270837
+
+HEADER CELLS:
+  [0] 'Date'
+  [1] 'USD (INR / 1 USD)'
+  [2] 'GBP (INR / 1 GBP)'
+  [3] 'EUR (INR / 1 EUR)'
+  [4] 'JPY (INR / 100 JPY)'
+  [5] 'AED (INR / 1 AED)'
+  [6] 'IDR (INR / 10000 IDR)'
+  [7] 'RUB (INR / 1 RUB)'
+
+FIRST 4 DATA ROWS:
+  n=8 ['31/12/2007', '39.4100', '78.7400', '58.1200', '35.2100', '', '', '']
+  n=8 ['28/12/2007', '39.4400', '78.7300', '57.6900', '34.9300', '', '', '']
+  n=8 ['27/12/2007', '39.4300', '78.4000', '57.2200', '34.5200', '', '', '']
+  n=8 ['26/12/2007', '39.3900', '78.0200', '56.7700', '34.5000', '', '', '']
