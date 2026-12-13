@@ -1,31 +1,33 @@
 import tempfile
 import unittest
-import os
 from datetime import datetime
+from io import BytesIO
 from unittest.mock import patch
 from pathlib import Path
 from openpyxl import Workbook, load_workbook
 from app.core import (make_output, _extract_pdf_stock_positions, _extract_pdf_cash_events,
                       read_holding_files, load_repository_rates, lookup_repository_rate,
-                      ensure_daily_feed_data)
+                      fetch_live_feed_data)
 
 class CoreTests(unittest.TestCase):
-    def test_live_feed_fetch_is_cached_and_uses_requested_branch(self):
+    def test_live_feed_fetch_is_on_demand_and_memory_only(self):
         class Response:
             def __enter__(self):return self
             def __exit__(self,*args):pass
             def read(self,limit):return b"remote-feed-fixture"
-        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,{"RSU_FEED_CACHE_DIR":d}), \
-             patch("app.core.urlopen",return_value=Response()) as fetch:
-            root,issues=ensure_daily_feed_data()
+        with patch("app.core.urlopen",return_value=Response()) as fetch:
+            blobs,issues=fetch_live_feed_data()
             self.assertFalse(issues)
-            self.assertTrue((root/"stock-history"/"US_Stock_History.xlsx").exists())
-            self.assertEqual(fetch.call_count,4)
+            self.assertIn("data/stock-history/US_Stock_History.xlsx",blobs)
+            self.assertEqual(len(blobs),4)
+            self.assertTrue(all(isinstance(value,bytes) for value in blobs.values()))
             self.assertTrue(all("arena%2Fd0bb8a22-rsu" in call.args[0].full_url for call in fetch.call_args_list))
-            again,issues=ensure_daily_feed_data()
-            self.assertEqual(root,again)
+            self.assertEqual(fetch.call_count,4)
+            rates_only,issues=fetch_live_feed_data(include_stock=False)
             self.assertFalse(issues)
-            self.assertEqual(fetch.call_count,4) # fresh cache avoids repeated requests
+            self.assertNotIn("data/stock-history/US_Stock_History.xlsx",rates_only)
+            self.assertEqual(len(rates_only),3)
+            self.assertEqual(fetch.call_count,7) # no persistent cache; fetch only when requested
 
     def test_repo_rate_priority_and_rbi_fallback(self):
         with tempfile.TemporaryDirectory() as d:
@@ -48,6 +50,28 @@ class CoreTests(unittest.TestCase):
             point,source=lookup_repository_rate([],rbi,datetime(2025,7,31).date())
             self.assertEqual(point[1],95)
             self.assertEqual(source,"RBI reference fallback")
+
+    def test_repository_rates_parse_from_in_memory_blobs(self):
+        def workbook_bytes(sheet_name, rows):
+            wb=Workbook();ws=wb.active;ws.title=sheet_name
+            for row in rows:ws.append(row)
+            stream=BytesIO();wb.save(stream);return stream.getvalue()
+        feed_files={
+            "final Calculation sheet-2025-26- DEEPAK.xlsx":workbook_bytes("exchangerate",[
+                ["DATE","TT BUY"],[datetime(2024,12,31),80]]),
+            "data/SBI-TT-rate/USD.xlsx":workbook_bytes("USD",[
+                ["DATE","CARD TIME","TT BUY"],[datetime(2025,1,31),"15:00",82]]),
+            "data/RBI-reference-rate/USD.xlsx":workbook_bytes("USD",[
+                ["DATE","RATE PER 1 FC"],[datetime(2025,1,31),99]]),
+        }
+        sbi,rbi,issues=load_repository_rates(None,"USD",feed_files=feed_files)
+        self.assertFalse(issues)
+        old,source=lookup_repository_rate(sbi,rbi,datetime(2025,1,1).date())
+        self.assertEqual(old[1],80)
+        self.assertIn("exchangerate",old[3])
+        recent,source=lookup_repository_rate(sbi,rbi,datetime(2025,2,1).date())
+        self.assertEqual(recent[1],82)
+        self.assertIn("data/SBI-TT-rate/USD.xlsx",recent[3])
 
     def test_repository_maps_legacy_exchangerate_and_merges_daily_sbi_cards(self):
         with tempfile.TemporaryDirectory() as d:

@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 from openpyxl import load_workbook
-from .core import make_output, ensure_daily_feed_data, normalize_data_root
+from .core import make_output, normalize_data_root
 
 class TaxWorkingApp(tk.Tk):
     def __init__(self):
@@ -78,7 +78,7 @@ class TaxWorkingApp(tk.Tk):
         middle=ttk.Frame(main);middle.pack(fill="both",expand=True)
         left=ttk.Frame(middle,style="Card.TFrame",padding=14);left.pack(side="left",fill="both",expand=True,padx=(0,8))
         ttk.Label(left,text="3  Choose source worksheets",style="Section.TLabel").pack(anchor="w")
-        ttk.Label(left,text="Select the price history worksheet for each symbol. The app reads Date and Close/Last (High is optional); the peak uses highest closing price, not intraday High. No FA/G&L result sheet is copied.",background="#ffffff",foreground="#607086",wraplength=485).pack(anchor="w",pady=(5,8))
+        ttk.Label(left,text="Auto mode maps transaction tickers to matching feed sheets. If you choose a custom stock workbook, map its ticker sheets here. Reads Date and Close/Last; peak uses highest close, not intraday High.",background="#ffffff",foreground="#607086",wraplength=485).pack(anchor="w",pady=(5,8))
         self.map_frame=ttk.Frame(left,style="Card.TFrame");self.map_frame.pack(fill="both",expand=True)
         self.map_canvas=tk.Canvas(self.map_frame,bg="white",highlightthickness=0)
         self.map_scroll=ttk.Scrollbar(self.map_frame,orient="vertical",command=self.map_canvas.yview)
@@ -101,7 +101,7 @@ class TaxWorkingApp(tk.Tk):
         self._update_file_tabs()
         note=ttk.Label(main,text="Important: draft working tool only. Validate source completeness, applicable Schedule FA instructions, conversion rules, capital-gains classification, FTC and notified AY forms with a qualified tax professional.",style="Sub.TLabel",wraplength=1020)
         note.pack(anchor="w",pady=(12,0))
-        self._load_live_feed()
+        self.status.configure(text="Auto mode fetches feed data in memory when Generate is clicked; feed files are not cached locally.")
 
     def file_row(self,parent,label,var,command):
         r=ttk.Frame(parent,style="Card.TFrame");r.pack(fill="x",pady=(8,0))
@@ -126,19 +126,6 @@ class TaxWorkingApp(tk.Tk):
         self.files_notebook.tab(self.holding_tab,text=f"ByStatus Holdings ({len(self.holding_paths)})")
         self.files_notebook.tab(self.pdf_tab,text=f"PDF Statements ({len(self.pdf_paths)})")
 
-    def _load_live_feed(self):
-        if not self.use_repo_rates.get():return
-        self.status.configure(text="Fetching latest stock and USD exchange data from the daily-feed repository…")
-        self.update_idletasks()
-        try:
-            root,issues=ensure_daily_feed_data()
-            self.data_root.set(str(root))
-            self._activate_feed_directory()
-            self.status.configure(text=("Daily-feed repository loaded." if not issues else
-                                        f"Daily feed loaded with {len(issues)} refresh warning(s); see Error Report after generation."))
-        except Exception as exc:
-            self.status.configure(text=f"Live feed unavailable: {exc}. You can select a local feed folder or continue with review warnings.")
-
     def _choose_data_root(self):
         selected=filedialog.askdirectory(title="Choose a local daily-feed checkout or its data folder")
         if not selected:return
@@ -162,7 +149,8 @@ class TaxWorkingApp(tk.Tk):
             self.status.configure(text="Feed folder selected; stock-history workbook not found. Add files manually or continue with report warnings.")
 
     def _source_mode_changed(self):
-        if self.use_repo_rates.get():self._load_live_feed()
+        if self.use_repo_rates.get():
+            self.status.configure(text="Repository data will be fetched in memory only when Generate is clicked.")
         else:self.status.configure(text="Manual workbook mode selected. The custom exchange-rate sheet will be used.")
 
     def _period_update(self):

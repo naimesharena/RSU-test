@@ -10,9 +10,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterable
 from concurrent.futures import ThreadPoolExecutor
-import os
+from io import BytesIO
 import re
-import time
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
@@ -98,16 +97,8 @@ def normalize_data_root(path: str | Path | None):
     return candidate
 
 
-def discover_repo_data_root():
-    root=Path(__file__).resolve().parents[1]
-    for candidate in (root/"data",root):
-        if (candidate/"SBI-TT-rate").is_dir() or (candidate/"stock-history").is_dir():return candidate
-    return None
-
-
 FEED_REPOSITORY="naimesharena/RSU"
 FEED_BRANCH="arena/d0bb8a22-rsu"
-FEED_CACHE_SECONDS=6*60*60
 FEED_FILES=(
     "data/stock-history/US_Stock_History.xlsx",
     "data/SBI-TT-rate/USD.xlsx",
@@ -116,46 +107,10 @@ FEED_FILES=(
 )
 
 
-def feed_cache_root():
-    override=os.environ.get("RSU_FEED_CACHE_DIR")
-    if override:return Path(override).expanduser().resolve()
-    if os.name=="nt":
-        base=Path(os.environ.get("LOCALAPPDATA",Path.home()/"AppData"/"Local"))
-    else:
-        base=Path(os.environ.get("XDG_CACHE_HOME",Path.home()/".cache"))
-    return base/"rsu-tax-working"/"daily-feed"
-
-
-def _has_feed_layout(root: Path):
-    return any((root/name).is_dir() for name in ("SBI-TT-rate","RBI-reference-rate","stock-history"))
-
-
-def ensure_daily_feed_data(data_root: str | Path | None = None):
-    """Use a selected local feed, otherwise refresh/cache the live daily-feed branch.
-
-    Public GitHub Contents API raw responses are used, so the desktop app needs no
-    Git checkout, token, or manually selected workbook. A local/cached copy remains
-    available when the network is unavailable.
-    """
-    cache_root=feed_cache_root();cache_data=cache_root/"data"
-    selected=normalize_data_root(data_root)
-    cache_selected=selected is not None and selected.resolve()==cache_data.resolve()
-    if selected is not None and not cache_selected and _has_feed_layout(selected):
-        return selected,[]
-
-    if data_root is None:
-        local=discover_repo_data_root()
-    else:local=None
-    marker=cache_root/".last_sync_epoch"
-    all_cached=all((cache_root/path).is_file() for path in FEED_FILES)
-    try:last_sync=float(marker.read_text().strip()) if marker.exists() else 0
-    except (ValueError,OSError):last_sync=0
-    if all_cached and time.time()-last_sync<FEED_CACHE_SECONDS:
-        return cache_data,[]
-
-    issues=[];cache_root.mkdir(parents=True,exist_ok=True)
+def fetch_live_feed_data(include_stock=True):
+    """Fetch required feed blobs on demand into memory; never persist them locally."""
+    requested_files=FEED_FILES if include_stock else tuple(path for path in FEED_FILES if "stock-history" not in path)
     def fetch_one(relative_path):
-        target=cache_root/relative_path;target.parent.mkdir(parents=True,exist_ok=True)
         api_url=(f"https://api.github.com/repos/{FEED_REPOSITORY}/contents/"
                  f"{quote(relative_path,safe='/')}?{urlencode({'ref':FEED_BRANCH})}")
         request=Request(api_url,headers={"Accept":"application/vnd.github.raw+json",
@@ -164,22 +119,21 @@ def ensure_daily_feed_data(data_root: str | Path | None = None):
             with urlopen(request,timeout=20) as response:payload=response.read(50*1024*1024+1)
             if len(payload)>50*1024*1024:raise ValueError("Feed file exceeded 50 MB safety limit")
             if not payload:raise ValueError("GitHub returned an empty feed file")
-            temporary=target.with_suffix(target.suffix+".download")
-            temporary.write_bytes(payload);temporary.replace(target)
-            return None
+            return relative_path,payload,None
         except Exception as exc:
-            cached="cached copy retained" if target.exists() else "no cached copy available"
-            return Issue("Review" if target.exists() else "Error","Daily Feed Refresh",
-                         f"Could not fetch {relative_path} from {FEED_BRANCH}: {exc}; {cached}.",str(target))
-    with ThreadPoolExecutor(max_workers=len(FEED_FILES)) as executor:
-        issues.extend(issue for issue in executor.map(fetch_one,FEED_FILES) if issue)
-    if all((cache_root/path).is_file() for path in FEED_FILES):
-        marker.write_text(str(time.time()))
-        return cache_data,issues
-    if local is not None and _has_feed_layout(local):
-        issues.append(Issue("Review","Daily Feed Refresh","Live feed is incomplete; using the repository-local data folder instead.",str(local)))
-        return local,issues
-    return cache_data,issues
+            return relative_path,None,Issue("Error","Daily Feed Fetch",
+                f"Could not fetch {relative_path} from {FEED_BRANCH}: {exc}.",relative_path)
+    blobs={};issues=[]
+    with ThreadPoolExecutor(max_workers=len(requested_files)) as executor:
+        for relative_path,payload,issue in executor.map(fetch_one,requested_files):
+            if payload is not None:blobs[relative_path]=payload
+            if issue:issues.append(issue)
+    return blobs,issues
+
+
+def _open_workbook_source(source):
+    if isinstance(source,(bytes,bytearray,memoryview)):source=BytesIO(source)
+    return load_workbook(source,data_only=True,read_only=True)
 
 
 def find_legacy_exchange_workbook(data_root: str | Path):
@@ -201,93 +155,99 @@ def find_legacy_exchange_workbook(data_root: str | Path):
     return None
 
 
-def read_legacy_exchange_rates(data_root: str | Path, currency="USD"):
-    """Read historical SBI TT BUY data from the feed repo's legacy `exchangerate` tab."""
+def read_legacy_exchange_rates(data_root: str | Path | None, currency="USD", workbook_blob=None):
+    """Read historical SBI TT BUY data from a local or in-memory `exchangerate` tab."""
     if currency.upper()!="USD":return [],[]
-    path=find_legacy_exchange_workbook(data_root)
-    if not path:return [],[]
+    path=find_legacy_exchange_workbook(data_root) if data_root else None
+    source=workbook_blob if workbook_blob is not None else path
+    if source is None:return [],[]
+    label="final Calculation sheet-2025-26- DEEPAK.xlsx | exchangerate" if workbook_blob is not None else f"{path.name} | exchangerate"
     points=[];issues=[]
     try:
-        wb=load_workbook(path,data_only=True,read_only=True)
+        wb=_open_workbook_source(source)
         ws=next(ws for ws in wb.worksheets if ws.title.strip().lower()=="exchangerate")
         rows=rows_from_sheet(ws);header_i,headers=find_header(rows,["DATE","TT BUY"])
         di=next((i for i,h in enumerate(headers) if h=="date"),None)
         vi=next((i for i,h in enumerate(headers) if h=="ttbuy"),None)
         if header_i is None or di is None or vi is None:
-            issues.append(Issue("Review","Historical SBI TT Feed",f"Could not find DATE and TT BUY columns in {path} | exchangerate."))
+            issues.append(Issue("Review","Historical SBI TT Feed",f"Could not find DATE and TT BUY columns in {label}."))
         else:
             for row_no,row in enumerate(rows[header_i+1:],header_i+2):
                 raw_date=row[di] if di<len(row) else None
                 d=as_date(raw_date);value=num(row[vi] if vi<len(row) else None)
                 if not d or value is None or value<=0:continue
-                if isinstance(raw_date,datetime):stamp=raw_date.strftime("%H:%M:%S")
-                else:stamp=str(raw_date or "")
-                points.append((d,stamp,0,row_no,value,f"{path.name} | exchangerate"))
+                stamp=raw_date.strftime("%H:%M:%S") if isinstance(raw_date,datetime) else str(raw_date or "")
+                points.append((d,stamp,0,row_no,value,label))
         wb.close()
-    except Exception as exc:issues.append(Issue("Error","Historical SBI TT Feed",str(exc),str(path)))
+    except Exception as exc:issues.append(Issue("Error","Historical SBI TT Feed",str(exc),label))
     return points,issues
 
 
-def load_repository_rates(data_root: str | Path | None, currency="USD"):
-    """Load SBI TT BUY and RBI reference data from the daily-feed repository.
+def load_repository_rates(data_root: str | Path | None, currency="USD", feed_files=None):
+    """Load SBI TT BUY and RBI reference data from local files or live in-memory blobs.
 
     Returns (sbi, rbi, issues). SBI points are (date, INR per one FC unit, row, source).
-    Historical USD rates are read from the repository's legacy `exchangerate` sheet,
-    then merged with per-currency daily SBI cards, which win when later on a day.
-    RBI is retained only as a marked fallback when no SBI rate exists on/before the
-    requested reference date. RBI reference is not equivalent to the tax TT rate.
+    Historical USD rates are read from the legacy `exchangerate` sheet, then merged
+    with per-currency daily SBI cards. RBI is a marked fallback only when no SBI quote
+    exists on/before the lookup date; RBI reference is not equivalent to the tax TT rate.
     """
-    root=normalize_data_root(data_root); currency=currency.upper(); sbi=[];rbi=[];issues=[]
-    if not root:
-        return sbi,rbi,[Issue("Review","Daily Rate Feed","No repository data folder selected or found.")]
-    legacy_points,legacy_issues=read_legacy_exchange_rates(root,currency)
-    issues.extend(legacy_issues)
-    sbi_points=list(legacy_points)
-    sbi_path=root/"SBI-TT-rate"/f"{currency}.xlsx"
-    daily_sbi_found=sbi_path.exists()
-    if sbi_path.exists():
+    root=normalize_data_root(data_root);feed_files=feed_files or {};currency=currency.upper()
+    sbi=[];rbi=[];issues=[]
+    if not root and not feed_files:
+        return sbi,rbi,[Issue("Review","Daily Rate Feed","No local feed folder or live repository data was available.")]
+    legacy_blob=feed_files.get("final Calculation sheet-2025-26- DEEPAK.xlsx")
+    legacy_points,legacy_issues=read_legacy_exchange_rates(root,currency,legacy_blob)
+    issues.extend(legacy_issues);sbi_points=list(legacy_points)
+    sbi_relative=f"data/SBI-TT-rate/{currency}.xlsx"
+    sbi_path=(root/"SBI-TT-rate"/f"{currency}.xlsx") if root else None
+    sbi_source=feed_files.get(sbi_relative)
+    if sbi_source is None and sbi_path and sbi_path.exists():sbi_source=sbi_path
+    daily_sbi_found=sbi_source is not None
+    if sbi_source is not None:
+        source_label=(f"{sbi_relative} ({FEED_BRANCH})" if isinstance(sbi_source,(bytes,bytearray,memoryview)) else str(sbi_path))
         try:
-            wb=load_workbook(sbi_path,data_only=True,read_only=True)
-            ws=wb[currency] if currency in wb.sheetnames else wb[wb.sheetnames[0]]
-            rows=rows_from_sheet(ws)
-            header_i,headers=find_header(rows,["DATE","TT BUY"])
-            ix={h:i for i,h in enumerate(headers) if h}
+            wb=_open_workbook_source(sbi_source)
+            ws=next((ws for ws in wb.worksheets if ws.title.upper()==currency),wb[wb.sheetnames[0]])
+            rows=rows_from_sheet(ws);header_i,headers=find_header(rows,["DATE","TT BUY"])
             di=next((i for i,h in enumerate(headers) if h=="date"),None)
             vi=next((i for i,h in enumerate(headers) if h=="ttbuy"),None)
             ti=next((i for i,h in enumerate(headers) if h=="cardtime"),None)
             if header_i is None or di is None or vi is None:
-                issues.append(Issue("Review","SBI TT Feed",f"Could not find DATE and TT BUY columns in {sbi_path}."))
+                issues.append(Issue("Review","SBI TT Feed",f"Could not find DATE and TT BUY columns in {source_label}."))
             else:
                 for row_no,row in enumerate(rows[header_i+1:],header_i+2):
                     raw_date=row[di] if di<len(row) else None
-                    d=as_date(raw_date);v=num(row[vi] if vi<len(row) else None)
-                    if not d or not v or v<=0:continue
+                    d=as_date(raw_date);value=num(row[vi] if vi<len(row) else None)
+                    if not d or value is None or value<=0:continue
                     stamp=str(row[ti] or "") if ti is not None and ti<len(row) else ""
-                    sbi_points.append((d,stamp,1,row_no,v,f"{sbi_path.name} | {ws.title}"))
+                    sbi_points.append((d,stamp,1,row_no,value,f"{source_label} | {ws.title}"))
             wb.close()
-        except Exception as exc:issues.append(Issue("Error","SBI TT Feed",str(exc),str(sbi_path)))
-    # SBI quotes JPY/THB/KRW per 100 units; normalize to INR per one FC.
+        except Exception as exc:issues.append(Issue("Error","SBI TT Feed",str(exc),source_label))
     divisor=100 if currency in {"JPY","THB","KRW"} else 1
     sbi_points.sort(key=lambda point:(point[0],point[1],point[2],point[3]))
     sbi=[(d,value/divisor,row_no,source) for d,stamp,priority,row_no,value,source in sbi_points]
     if not daily_sbi_found and not legacy_points:
-        issues.append(Issue("Review","SBI TT Feed",f"No SBI TT data for {currency} was found in either the daily currency workbook or historical exchangerate sheet.",str(sbi_path)))
+        issues.append(Issue("Review","SBI TT Feed",f"No SBI TT data for {currency} was found in the daily currency workbook or historical exchangerate sheet.",sbi_relative))
     elif not daily_sbi_found and legacy_points:
-        issues.append(Issue("Review","SBI TT Feed",f"No per-currency SBI workbook for {currency}; only historical exchangerate data is available and may be stale.",str(sbi_path)))
-    rbi_path=root/"RBI-reference-rate"/f"{currency}.xlsx"
-    if rbi_path.exists():
+        issues.append(Issue("Review","SBI TT Feed",f"No per-currency SBI workbook for {currency}; only historical exchangerate data is available and may be stale.",sbi_relative))
+
+    rbi_relative=f"data/RBI-reference-rate/{currency}.xlsx"
+    rbi_path=(root/"RBI-reference-rate"/f"{currency}.xlsx") if root else None
+    rbi_source=feed_files.get(rbi_relative)
+    if rbi_source is None and rbi_path and rbi_path.exists():rbi_source=rbi_path
+    if rbi_source is not None:
+        source_label=(f"{rbi_relative} ({FEED_BRANCH})" if isinstance(rbi_source,(bytes,bytearray,memoryview)) else str(rbi_path))
         try:
-            wb=load_workbook(rbi_path,data_only=True,read_only=True)
-            ws=wb[currency] if currency in wb.sheetnames else wb[wb.sheetnames[0]]
+            wb=_open_workbook_source(rbi_source)
+            ws=next((ws for ws in wb.worksheets if ws.title.upper()==currency),wb[wb.sheetnames[0]])
             rows=rows_from_sheet(ws);header_i,headers=find_header(rows,["DATE","RATE PER 1 FC"])
             if header_i is None:header_i,headers=find_header(rows,["DATE","RBI REFERENCE RATE"])
-            ix={h:i for i,h in enumerate(headers) if h}
             di=next((i for i,h in enumerate(headers) if h=="date"),None)
             vi=next((i for i,h in enumerate(headers) if h=="rateper1fc"),None)
             raw_i=next((i for i,h in enumerate(headers) if h=="rbireferencerate"),None)
             unit_i=next((i for i,h in enumerate(headers) if h=="unitfc"),None)
             if header_i is None or di is None or (vi is None and raw_i is None):
-                issues.append(Issue("Review","RBI Reference Feed",f"Could not find a usable date/rate column in {rbi_path}."))
+                issues.append(Issue("Review","RBI Reference Feed",f"Could not find a usable date/rate column in {source_label}."))
             else:
                 for row_no,row in enumerate(rows[header_i+1:],header_i+2):
                     d=as_date(row[di] if di<len(row) else None)
@@ -298,8 +258,8 @@ def load_repository_rates(data_root: str | Path | None, currency="USD"):
                         value=value/unit if value is not None else None
                     if d and value and value>0:rbi.append((d,value,row_no))
             wb.close();rbi.sort()
-        except Exception as exc:issues.append(Issue("Error","RBI Reference Feed",str(exc),str(rbi_path)))
-    else:issues.append(Issue("Review","RBI Reference Feed",f"No RBI reference workbook for {currency} was found.",str(rbi_path)))
+        except Exception as exc:issues.append(Issue("Error","RBI Reference Feed",str(exc),source_label))
+    else:issues.append(Issue("Review","RBI Reference Feed",f"No RBI reference workbook for {currency} was found.",rbi_relative))
     return sbi,rbi,issues
 
 
@@ -395,8 +355,8 @@ def read_holding_files(paths: list[str]):
     return records,issues
 
 
-def read_market_sheet(path: str, sheet: str):
-    wb=load_workbook(path,data_only=True,read_only=True); ws=wb[sheet]; rows=rows_from_sheet(ws); wb.close()
+def read_market_sheet(path, sheet: str):
+    wb=_open_workbook_source(path); ws=wb[sheet]; rows=rows_from_sheet(ws); wb.close()
     header_i,headers=find_header(rows,["Date","Close/Last","High"])
     if header_i is None: return [], "No recognizable Date/Close/High headers"
     def ix(*names):
@@ -509,16 +469,18 @@ def make_output(*, fy_start: int, gl_paths: list[str] | None = None, holding_pat
     fy_start_date=date(fy_start,4,1); fy_end=date(fy_start+1,3,31)
     cy_start=date(fy_start,1,1); cy_end=date(fy_start,12,31)
     issues=[];gl_paths=gl_paths or [];holding_paths=holding_paths or [];pdf_paths=pdf_paths or [];market_sheets=market_sheets or {}
-    if use_repo_rates:
-        data_root,feed_refresh_issues=ensure_daily_feed_data(data_root)
-        issues.extend(feed_refresh_issues)
-    else:data_root=normalize_data_root(data_root)
+    sale_lots,more=read_gl_files(gl_paths);issues.extend(more)
+    open_lots,holding_issues=read_holding_files(holding_paths);issues.extend(holding_issues)
+    lots=sale_lots+open_lots
+    symbols=sorted({x['symbol'] for x in lots if x['symbol']})
+    feed_files={};data_root=normalize_data_root(data_root)
+    if use_repo_rates and not data_root and rate_currency.upper()=="USD":
+        feed_files,feed_issues=fetch_live_feed_data(include_stock=bool(symbols and not market_path))
+        issues.extend(feed_issues)
     if data_root and not market_path:
         bundled_market=data_root/"stock-history"/"US_Stock_History.xlsx"
         if bundled_market.exists():market_path=str(bundled_market)
-    sale_lots,more=read_gl_files(gl_paths); issues.extend(more)
-    open_lots,holding_issues=read_holding_files(holding_paths);issues.extend(holding_issues)
-    lots=sale_lots+open_lots
+    market_blob=feed_files.get("data/stock-history/US_Stock_History.xlsx")
     if not gl_paths:issues.append(Issue("Review","G&L Import","No G&L sale workbook supplied; Capital Gains will be empty unless another supported transaction source is provided."))
     if not holding_paths:
         issues.append(Issue("Review","FA Completeness","No ByStatus Sellable workbook supplied. FA/AL share lots may be incomplete; the report will still be generated."))
@@ -534,7 +496,7 @@ def make_output(*, fy_start: int, gl_paths: list[str] | None = None, holding_pat
         if rate_currency.upper()!="USD":
             issues.append(Issue("Error","INR Working",f"This calculator's source amounts are USD, but {rate_currency.upper()} feed was selected. USD/INR conversions are left blank."))
         else:
-            sbi_rates,rbi_rates,rate_issues=load_repository_rates(data_root,"USD")
+            sbi_rates,rbi_rates,rate_issues=load_repository_rates(data_root,"USD",feed_files=feed_files)
             issues.extend(rate_issues)
         if not sbi_rates and not rbi_rates:
             issues.append(Issue("Error","INR Working","Repository rate feeds did not provide any usable rates; INR outputs will remain blank."))
@@ -544,7 +506,6 @@ def make_output(*, fy_start: int, gl_paths: list[str] | None = None, holding_pat
         if not rates:issues.append(Issue("Error","INR Working","No valid date/rate rows were found; INR outputs will remain blank."))
     else:
         issues.append(Issue("Review","INR Working","No rate workbook or repository feed selected; INR outputs will remain blank."))
-    symbols=sorted({x['symbol'] for x in lots if x['symbol']})
     pdf_rows,pdf_issues,pdf_positions,pdf_cash_events=pdf_extract(pdf_paths,symbols); issues.extend(pdf_issues)
     # Deduplicate identical activity rows if statements overlap, retaining a source reference.
     unique_cash={}
@@ -561,15 +522,28 @@ def make_output(*, fy_start: int, gl_paths: list[str] | None = None, holding_pat
             if not any(x["symbol"]==sym and x["date"]==required_date for x in pdf_positions):
                 issues.append(Issue("Review","PDF Coverage",f"No parsed {sym} PDF position balance exactly on {required_date} ({label}); obtain the dated statement or document a manual reconciliation."))
     price_data={}; price_sheets={}
+    market_source=market_path or market_blob
+    market_source_label=(str(market_path) if market_path else
+                         f"{FEED_REPOSITORY} @ {FEED_BRANCH} | data/stock-history/US_Stock_History.xlsx" if market_blob else "")
+    if market_source is not None and symbols:
+        try:
+            source_wb=_open_workbook_source(market_source)
+            available_sheets=source_wb.sheetnames;source_wb.close()
+            for sym in symbols:
+                market_sheets.setdefault(sym,next((name for name in available_sheets if name.upper()==sym),""))
+        except Exception as exc:
+            issues.append(Issue("Error","Market Data",f"Could not read stock-history workbook: {exc}",market_source_label))
     for sym in symbols:
         sheet=market_sheets.get(sym,"")
         if not sheet:
-            issues.append(Issue("Review","Market Data",f"No price-history sheet selected for {sym}.")); continue
+            issues.append(Issue("Review","Market Data",f"No price-history worksheet is available for {sym}.",market_source_label)); continue
+        if market_source is None:
+            issues.append(Issue("Review","Market Data",f"No stock-history data were fetched for {sym}.",market_source_label));continue
         try:
-            series,err=read_market_sheet(market_path,sheet)
-            if err: issues.append(Issue("Review","Market Data",f"{sym}: {err}",f"{market_path} | {sheet}"))
+            series,err=read_market_sheet(market_source,sheet)
+            if err: issues.append(Issue("Review","Market Data",f"{sym}: {err}",f"{market_source_label} | {sheet}"))
             else:price_data[sym]=series;price_sheets[sym]=sheet
-        except Exception as exc: issues.append(Issue("Error","Market Data",f"{sym}: {exc}",sheet))
+        except Exception as exc: issues.append(Issue("Error","Market Data",f"{sym}: {exc}",f"{market_source_label} | {sheet}"))
 
     rate_audit={};rbi_fallbacks={}
     def rate_for(d, preceding=False):
@@ -740,7 +714,7 @@ def make_output(*, fy_start: int, gl_paths: list[str] | None = None, holding_pat
         ["Parsed dated PDF share balances",len(pdf_positions),"Compared with reconstructed holdings in Reconciliation"],
         ["Dividend activity rows in FY",len(dividend_rows),"Extracted from selected PDF cash-flow statements"],
         ["Other-income activity rows in FY",len(interest_events),"Interest-income rows extracted from PDF cash flow"],
-        ["Stocks with market sheets",len(price_data),"Sheet selection is explicit"],
+        ["Stocks with market sheets",len(price_data),"Matched to live feed ticker worksheets or manually mapped"],
         ["Open review/error items",len(issues),"See Error Report; do not file without review"],
         ["Calculation status","DRAFT — REVIEW REQUIRED","Not legal or tax advice; classification and statutory rates require professional validation"],
     ],"Values independently calculated from selected source sheets. The source calculation tabs are not copied.",False)
@@ -755,7 +729,12 @@ def make_output(*, fy_start: int, gl_paths: list[str] | None = None, holding_pat
     add_sheet("Dividend","DIVIDEND INCOME",["Issuer","Payment / Activity Date","Gross Dividend FC","Foreign Tax Withheld FC","Net Dividend FC","Currency","FX Rate","FX Reference Date","Gross Dividend INR","Net Dividend INR","Tax Withheld INR","PDF Source Reference"],dividend_rows,"PDF cash-flow rows are extracted as reported; FX uses the prior-month-end rate selected from the supplied workbook. No tax rate is assumed.")
     add_sheet("Other Income","OTHER FOREIGN INCOME",["Income Type","Date","Gross FC","Foreign Tax Withheld FC","Currency","FX Rate","FX Reference Date","Gross INR","Tax INR","Classification / Review","PDF Source Reference"],other_income_rows,"Interest Income and any unmatched withholding parsed from PDF cash-flow activity; confirm completeness, source and Indian tax treatment.")
     fx_rows=list(rate_audit.values())
-    rate_caption=(f"Daily repository feeds: {data_root} | currency {rate_currency.upper()} | SBI TT BUY primary, RBI reference fallback only if no prior SBI rate exists." if use_repo_rates else (f"Custom rate workbook: {Path(rate_path).name} | sheet {rate_sheet}" if rate_path else "No exchange-rate source selected; conversions with missing rates remain blank."))
+    if use_repo_rates:
+        feed_caption=(f"Live GitHub daily-feed branch {FEED_BRANCH}; fetched in memory." if feed_files else
+                      f"Local repository feed folder: {data_root}" if data_root else "Live repository feed unavailable.")
+        rate_caption=f"{feed_caption} | currency USD | SBI TT BUY primary, RBI reference fallback only if no prior SBI rate exists."
+    elif rate_path:rate_caption=f"Custom rate workbook: {Path(rate_path).name} | sheet {rate_sheet}"
+    else:rate_caption="No exchange-rate source selected; conversions with missing rates remain blank."
     add_sheet("INR Working","INR CONVERSION AUDIT",["Purpose","Date / Value Date","Reference Date Used","USD/INR","Rate Source","Rate Sheet Row","Method"],fx_rows,f"{rate_caption} Source-workbook conversion dates follow {rate_rule}; repository feeds use the latest SBI card on/before each reference date.")
     add_sheet("Stock Transactions","CONSOLIDATED STOCK TRANSACTIONS",["Symbol","Plan","Acquisition Date","Quantity","Adjusted Cost Basis FC","Sale Date","Sale Proceeds FC","Source Reference"],transactions,"Imported from selected transaction/G&L worksheets; original rows are traceable.")
     add_sheet("PDF Extraction","PDF TEXT & CASH-FLOW EXTRACTION",["PDF File","Page","Extracted Text / Parsed Activity","Status"],pdf_rows,"Statement page text is retained. Identified cash-flow activity rows are appended and used for Dividend/Other Income; verify all parsed rows. Scanned pages need OCR/manual review.")
