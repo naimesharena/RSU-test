@@ -5,9 +5,10 @@ on:
   push:
     paths:
       - "scripts/fetch_sbi_tt_rate.py"
+      - ".github/workflows/inspect-sbi.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   inspect:
@@ -19,4 +20,13 @@ jobs:
           python-version: "3.12"
       - run: pip install -r scripts/requirements.txt
       - name: Inspect live SBI PDF
-        run: python scripts/fetch_sbi_tt_rate.py --inspect
+        run: |
+          python scripts/fetch_sbi_tt_rate.py --inspect > inspect-report.txt 2>&1 || true
+          cat inspect-report.txt
+      - name: Publish report for review
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add inspect-report.txt
+          git diff --cached --quiet || git commit -m "chore: SBI PDF inspection report [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
