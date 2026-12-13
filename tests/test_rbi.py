@@ -94,3 +94,42 @@ def test_workbook_and_page_paths():
     assert workbook_path_for("jpy").parent.name == "reference-rate"
     p = page_path_for(dt.date(2026, 12, 11))
     assert p.parts[-3:] == ("2026", "12", "rbi-2026-12-11.html")
+
+
+# --------------------------------------------------------------------------- #
+# Backfill: year slicing and resume detection
+# --------------------------------------------------------------------------- #
+def test_year_slices_splits_by_calendar_year():
+    from fetch_rbi_reference_rate import year_slices
+
+    got = year_slices(dt.date(2024, 11, 15), dt.date(2026, 2, 3))
+    assert got == [
+        (dt.date(2024, 11, 15), dt.date(2024, 12, 31)),
+        (dt.date(2025, 1, 1), dt.date(2025, 12, 31)),
+        (dt.date(2026, 1, 1), dt.date(2026, 2, 3)),
+    ]
+
+
+def test_year_slices_single_year():
+    from fetch_rbi_reference_rate import year_slices
+
+    got = year_slices(dt.date(2025, 3, 1), dt.date(2025, 3, 31))
+    assert got == [(dt.date(2025, 3, 1), dt.date(2025, 3, 31))]
+
+
+def test_covered_years_counts_usd_only():
+    from fetch_rbi_reference_rate import covered_years
+
+    history = [
+        {"rate_date": "2025-01-01", "currency": "USD"},
+        {"rate_date": "2025-01-02", "currency": "USD"},
+        {"rate_date": "2025-01-01", "currency": "EUR"},
+        {"rate_date": "2024-06-01", "currency": "USD"},
+    ]
+    assert covered_years(history) == {2025: 2, 2024: 1}
+
+
+def test_archive_start_is_1998():
+    from fetch_rbi_reference_rate import ARCHIVE_START
+
+    assert ARCHIVE_START == dt.date(1998, 8, 25)

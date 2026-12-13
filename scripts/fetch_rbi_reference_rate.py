@@ -40,6 +40,7 @@ import datetime as dt
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 import requests
@@ -65,8 +66,37 @@ CURRENCY_NAMES = {
 }
 
 
+# The archive's first published table.
+ARCHIVE_START = dt.date(1998, 8, 25)
+
+
 class ParseError(RuntimeError):
     pass
+
+
+def year_slices(start: dt.date, end: dt.date) -> list[tuple[dt.date, dt.date]]:
+    """Split a long range into calendar-year chunks.
+
+    One request per year keeps each POST small: a single 24-year range times out
+    at the RBI end, while a year returns in a few seconds.
+    """
+    slices, cur = [], start
+    while cur <= end:
+        slice_end = min(dt.date(cur.year, 12, 31), end)
+        slices.append((cur, slice_end))
+        cur = dt.date(cur.year + 1, 1, 1)
+    return slices
+
+
+def covered_years(history: list[dict]) -> dict[int, int]:
+    """Count stored USD rows per year, used to skip years already backfilled."""
+    counts: dict[int, int] = {}
+    for row in history:
+        if row["currency"] != "USD":
+            continue
+        year = int(row["rate_date"][:4])
+        counts[year] = counts.get(year, 0) + 1
+    return counts
 
 
 def page_path_for(day: dt.date) -> Path:
@@ -103,7 +133,7 @@ def _hidden_fields(html: str) -> dict[str, str]:
     }
 
 
-def fetch_range(start: dt.date, end: dt.date, *, timeout: int = 90) -> tuple[list, str]:
+def fetch_range(start: dt.date, end: dt.date, *, timeout: int = 120) -> tuple[list, str]:
     """POST a date range to the RBI archive and parse the reference-rate table.
 
     Returns (rows, html) where each row is (date, {code: (rate, unit)}).
@@ -341,14 +371,66 @@ def _iso_date(value: str) -> dt.date:
         raise argparse.ArgumentTypeError(f"expected YYYY-MM-DD, got {value!r}")
 
 
-def _save_proof(rows, html: str) -> Path | None:
+def _save_proof(rows, html: str, day: dt.date | None = None) -> Path | None:
     if not rows:
         return None
-    latest = max(d for d, _ in rows)
+    latest = day or max(d for d, _ in rows)
     path = page_path_for(latest)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(html, encoding="utf-8")
     return path
+
+
+def backfill_all(*, start: dt.date | None = None, resume: bool = True,
+                 save_proof: bool = False) -> int:
+    """Walk the archive year by year and store every reference rate.
+
+    Each year is one POST. With `resume`, a year that already holds a plausible
+    number of USD rows is skipped, so an interrupted backfill can simply be run
+    again and will continue where it stopped.
+    """
+    today = dt.date.today()
+    start = start or ARCHIVE_START
+    end = today
+
+    have = covered_years(load_history())
+    slices = year_slices(start, end)
+
+    total_added = 0
+    for slice_start, slice_end in slices:
+        year = slice_start.year
+        if resume and year != today.year and have.get(year, 0) >= 200:
+            print(f"  {year}: already stored ({have[year]} USD rows) — skipping")
+            continue
+
+        rows = []
+        for attempt in range(1, 4):
+            try:
+                rows, html = fetch_range(slice_start, slice_end)
+                break
+            except Exception as exc:  # noqa: BLE001 - retry, then move on
+                print(f"  {year}: attempt {attempt} failed ({type(exc).__name__}: {exc})",
+                      file=sys.stderr)
+                if attempt == 3:
+                    print(f"  {year}: giving up for now; rerun to resume", file=sys.stderr)
+                else:
+                    time.sleep(5 * attempt)
+
+        if not rows:
+            continue
+
+        added = append_history(rows)
+        total_added += added
+        if save_proof:
+            _save_proof(rows, html)
+        days = len({d for d, _ in rows})
+        print(f"  {year}: {days} days "
+              f"({min(d for d,_ in rows)} .. {max(d for d,_ in rows)}), "
+              f"{added} new rows")
+
+    written = build_workbooks()
+    print(f"Backfill complete: {total_added} new rows, {len(written)} workbooks")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -362,7 +444,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="parse but write nothing")
     ap.add_argument("--rebuild", action="store_true",
                     help="rebuild workbooks from the CSV, no download")
+    ap.add_argument("--backfill-all", action="store_true",
+                    help="walk the whole archive (1998 onward) year by year")
+    ap.add_argument("--no-resume", action="store_true",
+                    help="with --backfill-all, refetch years that are already stored")
+    ap.add_argument("--save-proof", action="store_true",
+                    help="with --backfill-all, also save the official page per year")
     args = ap.parse_args(argv)
+
+    if args.backfill_all:
+        return backfill_all(start=args.from_date, resume=not args.no_resume,
+                            save_proof=args.save_proof)
 
     if args.rebuild:
         written = build_workbooks()
