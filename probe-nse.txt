@@ -1,0 +1,33 @@
+home: 403 cookies: 0
+
+--- https://www.nseindia.com/api/reference-rate
+  status 404 | 302725 bytes | ctype text/html; charset=utf-8
+  <!DOCTYPE html> <html lang="en">   <head>     <meta http-equiv="Content-Type" content="text/html; charset=utf-8" /> <meta http-equiv="X-UA-Compatible" content="IE=edge" /> <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0" /> <title>     NSE - P
+
+--- https://www.nseindia.com/api/reference-rate?from=01-01-2019&to=31-12-2019
+  status 404 | 302725 bytes | ctype text/html; charset=utf-8
+  <!DOCTYPE html> <html lang="en">   <head>     <meta http-equiv="Content-Type" content="text/html; charset=utf-8" /> <meta http-equiv="X-UA-Compatible" content="IE=edge" /> <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0" /> <title>     NSE - P
+
+--- https://www.nseindia.com/api/allIndices
+  status 200 | 117873 bytes | ctype application/json; charset=utf-8
+  {"data":[{"key":"INDICES ELIGIBLE IN DERIVATIVES","index":"NIFTY 50","indexSymbol":"NIFTY 50","last":25921.8,"variation":202.35,"percentChange":0.79,"open":25590.35,"high":25953.9,"low":25549.9,"previousClose":25719.45,"yearHigh":26373.2,"yearLow":22179.9,"indicativeClose":25927.85,"indicativeCASVal
+  JSON keys/len: ['data', 'timestamp', 'advances', 'declines', 'unchanged', 'dates']
+  sample: {"data": [{"key": "INDICES ELIGIBLE IN DERIVATIVES", "index": "NIFTY 50", "indexSymbol": "NIFTY 50", "last": 25921.8, "variation": 202.35, "percentChange": 0.79, "open": 25590.35, "high": 25953.9, "low": 25549.9, "previousClose": 25719.45, "yearHigh": 26373.2, "yearLow": 22179.9, "indicativeClose": 25927.85, "indicativeCASValue": 0, "pe": "21.11", "pb": "3.18", "dy": "1.32", "declines": "16", "advances": "34", "unchanged": "0", "perChange365d": 0.09, "perChange30d": 2.64, "date365dAgo": "12-Dec-
+
+--- https://www.nseindia.com/api/currency-futures-refrate
+  status 404 | 302725 bytes | ctype text/html; charset=utf-8
+  <!DOCTYPE html> <html lang="en">   <head>     <meta http-equiv="Content-Type" content="text/html; charset=utf-8" /> <meta http-equiv="X-UA-Compatible" content="IE=edge" /> <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0" /> <title>     NSE - P
+
+--- https://www.nseindia.com/api/forex-reference-rate
+  status 404 | 302725 bytes | ctype text/html; charset=utf-8
+  <!DOCTYPE html> <html lang="en">   <head>     <meta http-equiv="Content-Type" content="text/html; charset=utf-8" /> <meta http-equiv="X-UA-Compatible" content="IE=edge" /> <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0" /> <title>     NSE - P
+
+--- https://nseindia.com/api/reference-rate
+  status 404 | 302725 bytes | ctype text/html; charset=utf-8
+  <!DOCTYPE html> <html lang="en">   <head>     <meta http-equiv="Content-Type" content="text/html; charset=utf-8" /> <meta http-equiv="X-UA-Compatible" content="IE=edge" /> <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0" /> <title>     NSE - P
+
+--- https://www1.nseindia.com/products/content/derivatives/currency/reference_rate.htm
+  FAILED SSLError: HTTPSConnectionPool(host='www1.nseindia.com', port=443): Max retries exceeded with url: /products/content/derivatives/currency/reference_rate.htm (Caused by SSLError(SSLError(1, '[SSL: TLSV1_ALERT_INTERNAL_ERROR] tlsv1 alert internal error (_ssl.c:1011)')))
+
+--- https://www1.nseindia.com/archives/archives.html
+  FAILED SSLError: HTTPSConnectionPool(host='www1.nseindia.com', port=443): Max retries exceeded with url: /archives/archives.html (Caused by SSLError(SSLError(1, '[SSL: TLSV1_ALERT_INTERNAL_ERROR] tlsv1 alert internal error (_ssl.c:1011)')))
