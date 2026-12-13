@@ -71,6 +71,33 @@ date range covered.
 SBI quotes **JPY, THB and KRW per 100 units** — the CSV marks these `unit = 100`
 and their workbook notes it. For those, INR = amount × TT BUY ÷ 100.
 
+### How history accumulates (important)
+
+**SBI publishes one PDF and overwrites it every business day — there is no archive.**
+So the daily job can only ever capture *today's* card; any day it does not run is
+gone from the source permanently.
+
+That is why the history is stored by **appending**, never rewriting: a run adds a row
+per currency for the new `(card date, card time)` and leaves every earlier row
+untouched. `data/SBI-TT-rate/USD.xlsx` therefore grows one row per business day and
+is never rebuilt as a single-date sheet.
+
+The years before the feed existed are seeded from the `exchangerate` sheet of
+`final Calculation sheet-2025-26- DEEPAK.xlsx`, which is the surviving record of
+those cards:
+
+```bash
+python scripts/seed_sbi_history.py --check   # report only
+python scripts/seed_sbi_history.py           # seed, then rebuild the workbooks
+```
+
+It imports **2,536 USD rows, 2016-01-01 → 2026-06-23** — 1,581 with the full eight
+rates and 955 carrying TT BUY only, exactly as the sheet has them. Blank cells stay
+blank (a printed `0` is read as "not quoted", never stored as a zero rate), and only
+days *older than the earliest row the feed already holds* are taken, so a genuine
+capture from SBI's own PDF always outranks a transcription and re-running is a no-op.
+Seeded rows carry `source_url=workbook:<file>#exchangerate`.
+
 **PDF folders** keep one file per card date, so the tree fills in naturally:
 
 ```
