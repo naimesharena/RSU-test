@@ -198,8 +198,9 @@ def load_history() -> list[dict]:
         return list(csv.DictReader(fh))
 
 
-def append_history(ticker: str, rows: list[dict], *, source_url: str = API_URL) -> int:
+def append_history(ticker: str, rows: list[dict], *, source_url: str | None = None) -> int:
     """Store rows this ticker does not already have. Returns the number added."""
+    source_url = source_url or API_URL.format(symbol=ticker)
     history = load_history()
     seen = {(r["ticker"], r["date"]) for r in history}
 

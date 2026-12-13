@@ -1,8 +1,10 @@
 # RSU — ETrade statements, capital gains and SBI TT rates
 
 This repository holds the ETrade / Qualcomm / AMD statement PDFs, the capital-gains
-working papers, and a daily archive of the **SBI telegraphic-transfer (TT) rate**
-used to convert USD amounts into INR for Indian tax purposes (Rule 115 / Rule 206).
+working papers, a daily archive of the **SBI telegraphic-transfer (TT) rate** used
+to convert USD amounts into INR for Indian tax purposes (Rule 115 / Rule 206), the
+matching RBI reference rates, and the **Nasdaq OHLCV history** behind the ticker
+sheets in the calculation workbook.
 
 ## Two rate sources, kept apart on purpose
 
@@ -230,3 +232,60 @@ given date:
 `MATCH(...,1)` finds the latest card on or before the date, which is the correct
 Rule 115 step-back when the target date falls on a weekend or holiday. Swap `USD`
 for `EUR`, `GBP`, … and the workbook name follows the currency.
+
+## US stock history from Nasdaq (automated, daily)
+
+Nasdaq publishes the daily OHLCV table used by the ticker sheets in
+`final Calculation sheet-2025-26- DEEPAK.xlsx`. The feed for the same 15 tickers
+and the same column order is now archived here too.
+
+| Path | What it is |
+| --- | --- |
+| `data/stock_history.csv` | Tidy history, one row per ticker per trading day (`ticker, date, close, volume, open, high, low, captured_utc, source_url`) — the single source the workbook is built from |
+| `data/stock-history/US_Stock_History.xlsx` | **One workbook, one sheet per ticker** (15 sheets + `About`) |
+
+Each ticker sheet carries exactly the columns of your workbook:
+
+`Date | Close/Last | Volume | Open | High | Low`
+
+Prices keep Nasdaq's own four decimals, `Volume` is written as an integer with
+thousands separators, dates are `DD-MM-YYYY`, and the header row is frozen and
+filtered — so a sheet can be copied straight into the calculation workbook.
+
+Source: `https://api.nasdaq.com/api/quote/<SYMBOL>/historical` (the feed behind
+nasdaq.com/market-activity). `SOXX` is requested with `assetclass=etf`; the rest
+as stocks. A day with no trading has no row — step back to the prior close, don't
+interpolate.
+
+### Coverage — read this before relying on old prices
+
+**Nasdaq's endpoint serves about ten years: 2,514 trading days per ticker.** It
+silently returns an empty table for anything older, whatever date range is asked
+for. The current archive therefore starts **2016-12-12** for every ticker that
+existed then, and **2025-02-13** for `SNDK` (its relisting). Your own workbook
+holds AMD and NVDA back to July 2015 and SOXX to June 2016 — those older rows
+cannot be refreshed from Nasdaq and are deliberately not overwritten.
+
+### How it runs
+
+`.github/workflows/stock-history.yml` runs at **22:30 UTC** after the 16:00 ET
+close, with a **02:30 UTC** second chance, then:
+
+1. runs the test suite,
+2. fetches the 15 tickers (a short catch-up window by default),
+3. appends only days not already stored, per ticker,
+4. rebuilds `US_Stock_History.xlsx`, and
+5. commits both files — and only if something actually changed.
+
+The job is also `workflow_dispatch`-able with a `backfill` switch.
+
+### Running it locally
+
+```bash
+python scripts/fetch_stock_history.py                    # catch up the last 7 days
+python scripts/fetch_stock_history.py --days 30
+python scripts/fetch_stock_history.py --backfill         # as deep as Nasdaq goes
+python scripts/fetch_stock_history.py --dry-run          # parse, write nothing
+python scripts/fetch_stock_history.py --rebuild          # rebuild Excel from the CSV
+python scripts/fetch_stock_history.py --tickers AMD NVDA --days 14
+```
