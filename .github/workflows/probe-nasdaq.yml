@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install requests -q
-      - name: Find where Nasdaq history begins (monthly windows)
+      - name: Probe max range
         run: |
           python - <<'PY' > probe-nasdaq.txt 2>&1 || true
           import sys, datetime as dt
@@ -26,22 +26,24 @@ jobs:
           from fetch_stock_history import _session, API_URL
 
           s = _session()
-          def month(y, m):
-              start = dt.date(y, m, 1)
-              end = (dt.date(y+1,1,1) if m == 12 else dt.date(y,m+1,1)) - dt.timedelta(days=1)
-              r = s.get(API_URL.format(symbol="AMD"),
-                        params={"assetclass":"stocks","fromdate":start.isoformat(),
-                                "todate":end.isoformat(),"limit":9999}, timeout=60)
-              rows = ((r.json().get("data") or {}).get("tradesTable") or {}).get("rows") or []
+          def go(label, sym, frm, to, limit=9999):
+              r = s.get(API_URL.format(symbol=sym),
+                        params={"assetclass":"ETF" if sym=="SOXX" else "stocks",
+                                "fromdate":frm,"todate":to,"limit":limit}, timeout=90)
+              d = r.json()
+              rows = ((d.get("data") or {}).get("tradesTable") or {}).get("rows") or []
               dates = [x["date"] for x in rows]
-              print(f"{y}-{m:02d}: {len(rows):3d} rows  {dates[-1] if dates else '-':>10} .. {dates[0] if dates else '-':<10}")
-          for y, m in [(2026,12),(2026,11),(2026,6),(2026,1),(2025,12),(2025,9),
-                       (2025,6),(2025,3),(2025,1),(2024,12),(2024,9),(2024,6),
-                       (2024,1),(2023,6),(2022,6),(2020,6),(2016,6)]:
-              try:
-                  month(y, m)
-              except Exception as e:
-                  print(f"{y}-{m:02d}: FAILED {type(e).__name__}: {e}")
+              print(f"{label}: {len(rows):4d} rows  {dates[-1] if dates else '-':>10} .. {dates[0] if dates else '-':<10}")
+
+          go("AMD 2015->now", "AMD", "2015-01-01", "2026-12-13")
+          go("AMD 2020->now", "AMD", "2020-01-01", "2026-12-13")
+          go("AMD 2024->now", "AMD", "2024-01-01", "2026-12-13")
+          go("AMD 2025-01->now", "AMD", "2025-01-01", "2026-12-13")
+          go("AMD 2025-06->now", "AMD", "2025-06-01", "2026-12-13")
+          go("AMD 2016-01..2016-12", "AMD", "2016-01-01", "2016-12-31")
+          go("AMD 2015-01..2017-12", "AMD", "2015-01-01", "2017-12-31")
+          go("NVDA 2015->now", "NVDA", "2015-01-01", "2026-12-13")
+          go("SOXX 2016->now", "SOXX", "2016-01-01", "2026-12-13")
           PY
           cat probe-nasdaq.txt
       - name: Publish
@@ -49,5 +51,5 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add probe-nasdaq.txt
-          git diff --cached --quiet || git commit -m "chore: nasdaq monthly availability [skip ci]"
+          git diff --cached --quiet || git commit -m "chore: nasdaq max range [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME}"
