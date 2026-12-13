@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from fetch_stock_history import (  # noqa: E402
     API_ROW_HORIZON,
     ETF_TICKERS,
+    default_start,
     SHEET_COLUMNS,
     TICKERS,
     asset_class,
@@ -91,6 +92,10 @@ def test_etf_uses_the_etf_asset_class():
     assert asset_class("SOXX") == "etf"
     assert asset_class("AMd") == "stocks"      # case-insensitive
     assert ETF_TICKERS == {"SOXX"}
+
+
+def test_default_start_reaches_past_the_api_horizon():
+    assert default_start(dt.date(2026, 12, 13)) == dt.date(2015, 12, 16)
 
 
 def test_row_horizon_is_about_ten_years_of_trading_days():

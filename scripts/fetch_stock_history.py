@@ -19,9 +19,10 @@ Notes on the API
 ----------------
 * Prices arrive as strings with a dollar sign and volume with thousands commas
   ("$92.70", "1,234,567") and dates as MM/DD/YYYY, so all three are normalised.
-* A response is capped by `limit`, and older windows can be truncated, so history
-  is fetched **one calendar year at a time**; each year is verified by its row
-  count before being accepted.
+* The endpoint serves roughly **2,514 rows (about ten years)** however wide the
+  window; anything older comes back as an empty table with HTTP 200. So history
+  is requested in **one wide call per ticker** and the earliest date actually
+  returned is reported, rather than pretending the requested start was honoured.
 * Nasdaq rejects requests without browser-like headers, so the session sends a
   realistic set and falls back to the public web page if the API refuses.
 
@@ -29,7 +30,7 @@ Usage
 -----
     python scripts/fetch_stock_history.py                 # catch up recent days
     python scripts/fetch_stock_history.py --days 10
-    python scripts/fetch_stock_history.py --backfill --from 2015-01-01
+    python scripts/fetch_stock_history.py --backfill        # as far back as Nasdaq goes
     python scripts/fetch_stock_history.py --dry-run
     python scripts/fetch_stock_history.py --rebuild       # Excel from CSV, no download
 """
@@ -302,6 +303,8 @@ def build_workbook(history: list[dict] | None = None,
         ["Tickers", ", ".join(tickers)],
         ["Updates", "Daily after the US close via .github/workflows/stock-history.yml"],
         ["Prices", "As published by Nasdaq in USD; split-adjusted series"],
+        ["Coverage", "Nasdaq serves about ten years (2,514 rows per ticker); "
+                     "older prices are not available from this endpoint"],
         ["Rows", sum(len(v) for v in by_ticker.values())],
         ["Note", "A day with no trading (weekend/holiday) has no row; use the prior close"],
     ]:
@@ -322,6 +325,11 @@ def build_workbook(history: list[dict] | None = None,
 # --------------------------------------------------------------------------- #
 # CLI
 # --------------------------------------------------------------------------- #
+def default_start(today: dt.date) -> dt.date:
+    """Ask for a bit more than Nasdaq serves; the API caps the answer anyway."""
+    return today - dt.timedelta(days=365 * 11)
+
+
 def _iso(value: str) -> dt.date:
     try:
         return dt.date.fromisoformat(value)
@@ -359,7 +367,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="how many days back to catch up (default 7)")
     ap.add_argument("--backfill", action="store_true",
                     help="fetch from --from instead of a short window")
-    ap.add_argument("--from", dest="from_date", type=_iso, default=dt.date(2015, 1, 1))
+    ap.add_argument("--from", dest="from_date", type=_iso, default=None,
+                    help="earliest date to ask for (default: 11 years back)")
     ap.add_argument("--dry-run", action="store_true", help="parse but write nothing")
     ap.add_argument("--rebuild", action="store_true",
                     help="rebuild the workbook from the CSV, no download")
@@ -373,7 +382,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     today = dt.date.today()
-    start = args.from_date if args.backfill else today - dt.timedelta(days=args.days)
+    start = (args.from_date or default_start(today)) if args.backfill \
+        else today - dt.timedelta(days=args.days)
     end = today
     print(f"Nasdaq history: {start} .. {end} for {len(tickers)} tickers")
 
