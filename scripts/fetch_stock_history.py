@@ -296,6 +296,10 @@ def build_workbook(history: list[dict] | None = None,
         ws.freeze_panes = "A2"
         ws.auto_filter.ref = f"A1:{get_column_letter(len(SHEET_COLUMNS))}{max(ws.max_row, 1)}"
 
+    from_workbook = sum(1 for rows in by_ticker.values() for r in rows
+                        if not r.get("source_url", "").startswith("http"))
+    total = sum(len(v) for v in by_ticker.values())
+
     about = wb.create_sheet("About")
     for row in [
         ["Source", "Nasdaq — historical quotes (api.nasdaq.com)"],
@@ -306,7 +310,11 @@ def build_workbook(history: list[dict] | None = None,
         ["Prices", "As published by Nasdaq in USD; split-adjusted series"],
         ["Coverage", "Nasdaq serves about ten years (2,514 rows per ticker); "
                      "older prices are not available from this endpoint"],
-        ["Rows", sum(len(v) for v in by_ticker.values())],
+        ["Rows", total],
+        ["From Nasdaq", f"{total - from_workbook} rows, 2016-12-12 onwards"],
+        ["From your workbook", f"{from_workbook} rows, the years before that, imported by "
+                               "scripts/import_workbook_history.py and re-based onto the "
+                               "split-adjusted basis after verifying the overlap"],
         ["Note", "A day with no trading (weekend/holiday) has no row; use the prior close"],
     ]:
         about.append(row)

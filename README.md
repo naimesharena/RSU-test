@@ -241,7 +241,7 @@ and the same column order is now archived here too.
 
 | Path | What it is |
 | --- | --- |
-| `data/stock_history.csv` | Tidy history, one row per ticker per trading day (`ticker, date, close, volume, open, high, low, captured_utc, source_url`) — the single source the workbook is built from |
+| `data/stock_history.csv` | Tidy history, one row per ticker per trading day (`ticker, date, close, volume, open, high, low, captured_utc, source_url`) — 39,076 rows, the single source the workbook is built from |
 | `data/stock-history/US_Stock_History.xlsx` | **One workbook, one sheet per ticker** (15 sheets + `About`) |
 
 Each ticker sheet carries exactly the columns of your workbook:
@@ -261,10 +261,47 @@ interpolate.
 
 **Nasdaq's endpoint serves about ten years: 2,514 trading days per ticker.** It
 silently returns an empty table for anything older, whatever date range is asked
-for. The current archive therefore starts **2016-12-12** for every ticker that
-existed then, and **2025-02-13** for `SNDK` (its relisting). Your own workbook
-holds AMD and NVDA back to July 2015 and SOXX to June 2016 — those older rows
-cannot be refreshed from Nasdaq and are deliberately not overwritten.
+for, so Nasdaq itself starts at **2016-12-12**.
+
+The years before that are imported from your own calculation workbook, which
+already held them (see below), so the sheets now reach back to:
+
+| Tickers | From |
+| --- | --- |
+| INTC, AMD, MSFT, AVGO, NVDA, AAPL, QCOM, SNPS | **2015-06/08** — the earliest row your workbook has |
+| SOXX, MU, AMZN, META, ADBE | **2016-06/07** |
+| SNDK | **2025-02-13** — its relisting; there is nothing older |
+| GOOGL | **2016-12-12** — see the caveat |
+
+### Importing the pre-Nasdaq years
+
+`scripts/import_workbook_history.py` copies the older rows out of
+`final Calculation sheet-2025-26- DEEPAK.xlsx` — but only after proving, ticker by
+ticker, that the sheet really is the same Nasdaq series. Over the whole overlap
+with the archive it computes the price ratio *sheet ÷ Nasdaq*:
+
+* **ratio exactly 1** — same series, the older rows are taken as they are
+  (12 tickers match to the digit across ~2,395 shared days);
+* **ratio a constant k** — the sheet predates a split, so it holds as-traded
+  prices: divide prices by *k* and multiply volume by *k*, then check the overlap
+  matches before importing. `SOXX` is **3×** (3-for-1 on 2024-03-07) and `SNDK`
+  is **8×** (8-for-1 effective 2026-11-20, after the sheet's last row);
+* **ratio that drifts** — not the same series; import nothing.
+
+Only rows **older than the earliest row already stored** are written, and the
+archive rows are never edited, so running it twice is a no-op. Imported rows carry
+`source_url = workbook:<file>#<ticker>` so their origin stays visible; Nasdaq
+remains the authority for every day it serves.
+
+```bash
+python scripts/import_workbook_history.py --check   # verify and report, write nothing
+python scripts/import_workbook_history.py           # import, then rebuild Excel
+```
+
+**GOOGL is deliberately excluded.** Its sheet drifts against Nasdaq — 0.977 in
+2016 rising to 1.000 in 2026, with volumes about 15% lower throughout — so it is a
+different series, not a split, and merging the two would produce a step in the
+history. Its sheet starts 2016-12-12, which Nasdaq already covers.
 
 ### How it runs
 
