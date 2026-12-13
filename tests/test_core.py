@@ -19,15 +19,16 @@ class CoreTests(unittest.TestCase):
             blobs,issues=fetch_live_feed_data()
             self.assertFalse(issues)
             self.assertIn("data/stock-history/US_Stock_History.xlsx",blobs)
-            self.assertEqual(len(blobs),4)
+            self.assertEqual(len(blobs),3)
+            self.assertNotIn("final Calculation sheet-2025-26- DEEPAK.xlsx",blobs)
             self.assertTrue(all(isinstance(value,bytes) for value in blobs.values()))
             self.assertTrue(all("arena%2Fd0bb8a22-rsu" in call.args[0].full_url for call in fetch.call_args_list))
-            self.assertEqual(fetch.call_count,4)
+            self.assertEqual(fetch.call_count,3)
             rates_only,issues=fetch_live_feed_data(include_stock=False)
             self.assertFalse(issues)
             self.assertNotIn("data/stock-history/US_Stock_History.xlsx",rates_only)
-            self.assertEqual(len(rates_only),3)
-            self.assertEqual(fetch.call_count,7) # no persistent cache; fetch only when requested
+            self.assertEqual(len(rates_only),2)
+            self.assertEqual(fetch.call_count,5) # no persistent cache; fetch only when requested
 
     def test_repo_rate_priority_and_rbi_fallback(self):
         with tempfile.TemporaryDirectory() as d:
@@ -51,48 +52,31 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(point[1],95)
             self.assertEqual(source,"RBI reference fallback")
 
-    def test_repository_rates_parse_from_in_memory_blobs(self):
+    def test_repository_uses_separate_usd_sbi_and_rbi_workbooks_only(self):
         def workbook_bytes(sheet_name, rows):
             wb=Workbook();ws=wb.active;ws.title=sheet_name
             for row in rows:ws.append(row)
             stream=BytesIO();wb.save(stream);return stream.getvalue()
         feed_files={
-            "final Calculation sheet-2025-26- DEEPAK.xlsx":workbook_bytes("exchangerate",[
-                ["DATE","TT BUY"],[datetime(2024,12,31),80]]),
             "data/SBI-TT-rate/USD.xlsx":workbook_bytes("USD",[
                 ["DATE","CARD TIME","TT BUY"],[datetime(2025,1,31),"15:00",82]]),
             "data/RBI-reference-rate/USD.xlsx":workbook_bytes("USD",[
-                ["DATE","RATE PER 1 FC"],[datetime(2025,1,31),99]]),
+                ["DATE","RATE PER 1 FC"],[datetime(2025,1,1),79],[datetime(2025,1,31),99]]),
+            # Even if present, the old calculation workbook must not be consulted.
+            "final Calculation sheet-2025-26- DEEPAK.xlsx":workbook_bytes("exchangerate",[
+                ["DATE","TT BUY"],[datetime(2025,1,1),500]]),
         }
         sbi,rbi,issues=load_repository_rates(None,"USD",feed_files=feed_files)
         self.assertFalse(issues)
-        old,source=lookup_repository_rate(sbi,rbi,datetime(2025,1,1).date())
-        self.assertEqual(old[1],80)
-        self.assertIn("exchangerate",old[3])
-        recent,source=lookup_repository_rate(sbi,rbi,datetime(2025,2,1).date())
-        self.assertEqual(recent[1],82)
-        self.assertIn("data/SBI-TT-rate/USD.xlsx",recent[3])
-
-    def test_repository_maps_legacy_exchangerate_and_merges_daily_sbi_cards(self):
-        with tempfile.TemporaryDirectory() as d:
-            repo=Path(d);data=repo/"data";sbi_dir=data/"SBI-TT-rate";rbi_dir=data/"RBI-reference-rate"
-            sbi_dir.mkdir(parents=True);rbi_dir.mkdir()
-            wb=Workbook();ws=wb.active;ws.title="exchangerate"
-            ws.append(["DATE","TT BUY","TT SELL"])
-            ws.append([datetime(2025,1,31),80,81])
-            ws.append([datetime(2025,7,30,9,0),87,88])
-            wb.save(repo/"final Calculation sheet-test.xlsx")
-            wb=Workbook();ws=wb.active;ws.title="USD"
-            ws.append(["DATE","CARD TIME","TT BUY","TT SELL"])
-            ws.append([datetime(2025,7,30),"15:00",89,90])
-            wb.save(sbi_dir/"USD.xlsx")
-            sbi,rbi,issues=load_repository_rates(data,"USD")
-            old,source=lookup_repository_rate(sbi,rbi,datetime(2025,2,1).date())
-            self.assertEqual(old[1],80)
-            self.assertIn("exchangerate",old[3])
-            current,source=lookup_repository_rate(sbi,rbi,datetime(2025,7,31).date())
-            self.assertEqual(current[1],89) # later daily SBI card takes precedence on that day
-            self.assertIn("USD.xlsx",current[3])
+        before_sbi,source=lookup_repository_rate(sbi,rbi,datetime(2025,1,1).date())
+        self.assertEqual(before_sbi[1],79)
+        self.assertEqual(source,"RBI reference fallback")
+        self.assertIn("data/RBI-reference-rate/USD.xlsx",before_sbi[3])
+        after_sbi,source=lookup_repository_rate(sbi,rbi,datetime(2025,2,1).date())
+        self.assertEqual(after_sbi[1],82)
+        self.assertEqual(source,"SBI TT BUY")
+        self.assertIn("data/SBI-TT-rate/USD.xlsx",after_sbi[3])
+        self.assertNotIn("exchangerate",after_sbi[3])
 
     def test_optional_sources_still_generate_review_workbook(self):
         with tempfile.TemporaryDirectory() as d:
