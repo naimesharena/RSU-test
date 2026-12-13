@@ -17,49 +17,44 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install requests beautifulsoup4 -q
-      - name: Find the rbi-reference-rate-stats endpoint in NSE JS
+      - run: pip install requests -q
+      - name: Fetch NSE FBIL reference rates for the gap years
         run: |
           python - <<'PY' > probe-nse.txt 2>&1 || true
-          import requests, re
+          import requests, json
 
           s = requests.Session()
-          s.headers.update({"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/124.0 Safari/537.36"})
-          PAGE = "https://www.nseindia.in/report-detail/rbi-reference-rate-statistics"
-          html = s.get(PAGE, timeout=40).text
+          s.headers.update({
+              "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/124.0 Safari/537.36",
+              "Accept": "application/json, text/plain, */*",
+              "Referer": "https://www.nseindia.in/report-detail/rbi-reference-rate-statistics",
+          })
+          API = "https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats"
 
-          js = sorted(set(re.findall(r'src="([^"]+\.js[^"]*)"', html)))
-          print("js files:", len(js))
-          for src in js:
-              url = src if src.startswith("http") else "https://www.nseindia.in" + ("/" + src.lstrip("/"))
+          for label, frm, to in [
+              ("2019 full year", "01-01-2019", "31-12-2019"),
+              ("2018 tail", "25-07-2018", "31-12-2018"),
+              ("2020 full year", "01-01-2020", "31-12-2020"),
+              ("2021 full year", "01-01-2021", "31-12-2021"),
+              ("2022 head", "01-01-2022", "11-04-2022"),
+              ("2018 start", "10-07-2018", "31-12-2018"),
+          ]:
               try:
-                  j = s.get(url, timeout=60).text
+                  r = s.get(API, params={"from": frm, "to": to}, timeout=90)
+                  print(f"\n===== {label} ({frm}..{to}): {r.status_code} {len(r.text)} bytes")
+                  if r.status_code != 200:
+                      print("  ", r.text[:300]); continue
+                  d = r.json()
+                  print("  top-level keys:", list(d)[:10])
+                  data = d.get("data") or []
+                  print("  data rows:", len(data), "| type:", type(data).__name__)
+                  if data:
+                      print("  first:", json.dumps(data[0])[:300])
+                      print("  last :", json.dumps(data[-1])[:300])
+                  if d.get("meta"):
+                      print("  meta:", json.dumps(d["meta"])[:300])
               except Exception as e:
-                  continue
-              if "rbi-reference-rate-stats" in j or "HistRBIReferenceRate" in j:
-                  print(f"\n===== HIT in {src}")
-                  for kw in ("rbi-reference-rate-stats", "HistRBIReferenceRate", "historical-fromDate"):
-                      for m in list(re.finditer(re.escape(kw), j))[:3]:
-                          print(f"  [{kw}] ...{j[max(0,m.start()-400):m.start()+400]}...")
-                          print("  ---")
-
-          print("\n\n=== probing api names ===")
-          names = ["rbi-reference-rate-stats", "rbi-reference-rate", "reference-rate-stats",
-                   "historical/rbi-reference-rate-stats"]
-          for n in names:
-              for q in ("?fromDate=01-01-2019&toDate=31-12-2019", "?from=01-01-2019&to=31-12-2019", ""):
-                  for host in ("https://www.nseindia.in", "https://www.nseindia.com"):
-                      try:
-                          r = s.get(f"{host}/api/{n}{q}", timeout=40,
-                                    headers={"Accept": "application/json", "Referer": PAGE})
-                          ct = r.headers.get("Content-Type", "")
-                          if r.status_code == 200 and ("json" in ct or r.text.strip()[:1] in "{["):
-                              print(f"\n  *** {n}{q} @ {host.split('//')[1]}: {r.status_code} {len(r.text)} {ct}")
-                              print("     ", r.text[:800])
-                          elif r.status_code != 404:
-                              print(f"  {n}{q} @ {host.split('//')[1]}: {r.status_code} {len(r.text)} {ct}")
-                      except Exception:
-                          pass
+                  print(f"  FAILED {type(e).__name__}: {e}")
           PY
           cat probe-nse.txt
       - name: Publish
@@ -67,5 +62,5 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add probe-nse.txt
-          git diff --cached --quiet || git commit -m "chore: NSE js endpoint probe [skip ci]"
+          git diff --cached --quiet || git commit -m "chore: NSE FBIL gap fetch [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME}"
