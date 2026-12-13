@@ -1,0 +1,48 @@
+  warning: GOOGL: history starts 2016-12-12 rather than 2015-12-16 — the API serves about ten years
+  warning: INTC: history starts 2016-12-12 rather than 2015-12-16 — the API serves about ten years
+  warning: AMD: history starts 2016-12-12 rather than 2015-12-16 — the API serves about ten years
+  warning: MSFT: history starts 2016-12-12 rather than 2015-12-16 — the API serves about ten years
+  warning: AVGO: history starts 2016-12-12 rather than 2015-12-16 — the API serves about ten years
+  warning: NVDA: history starts 2016-12-12 rather than 2015-12-16 — the API serves about ten years
+  warning: AAPL: history starts 2016-12-12 rather than 2015-12-16 — the API serves about ten years
+  warning: QCOM: history starts 2016-12-12 rather than 2015-12-16 — the API serves about ten years
+  warning: SNPS: history starts 2016-12-12 rather than 2015-12-16 — the API serves about ten years
+  warning: SOXX: history starts 2016-12-12 rather than 2015-12-16 — the API serves about ten years
+  warning: MU: history starts 2016-12-12 rather than 2015-12-16 — the API serves about ten years
+  warning: AMZN: history starts 2016-12-12 rather than 2015-12-16 — the API serves about ten years
+  warning: META: history starts 2016-12-12 rather than 2015-12-16 — the API serves about ten years
+  warning: SNDK: history starts 2025-02-13 rather than 2015-12-16 — no earlier data was returned
+  warning: ADBE: history starts 2016-12-12 rather than 2015-12-16 — the API serves about ten years
+Nasdaq history: 2015-12-16 .. 2026-12-13 for 15 tickers
+    GOOGL: 2514 rows from 2016-12-12 to 2026-12-11
+  GOOGL: 2514 rows fetched, 2514 new (2016-12-12 .. 2026-12-11)
+    INTC: 2514 rows from 2016-12-12 to 2026-12-11
+  INTC: 2514 rows fetched, 2514 new (2016-12-12 .. 2026-12-11)
+    AMD: 2514 rows from 2016-12-12 to 2026-12-11
+  AMD: 2514 rows fetched, 2514 new (2016-12-12 .. 2026-12-11)
+    MSFT: 2514 rows from 2016-12-12 to 2026-12-11
+  MSFT: 2514 rows fetched, 2514 new (2016-12-12 .. 2026-12-11)
+    AVGO: 2514 rows from 2016-12-12 to 2026-12-11
+  AVGO: 2514 rows fetched, 2514 new (2016-12-12 .. 2026-12-11)
+    NVDA: 2514 rows from 2016-12-12 to 2026-12-11
+  NVDA: 2514 rows fetched, 2514 new (2016-12-12 .. 2026-12-11)
+    AAPL: 2514 rows from 2016-12-12 to 2026-12-11
+  AAPL: 2514 rows fetched, 2514 new (2016-12-12 .. 2026-12-11)
+    QCOM: 2514 rows from 2016-12-12 to 2026-12-11
+  QCOM: 2514 rows fetched, 2514 new (2016-12-12 .. 2026-12-11)
+    SNPS: 2514 rows from 2016-12-12 to 2026-12-11
+  SNPS: 2514 rows fetched, 2514 new (2016-12-12 .. 2026-12-11)
+    SOXX: 2514 rows from 2016-12-12 to 2026-12-11
+  SOXX: 2514 rows fetched, 2514 new (2016-12-12 .. 2026-12-11)
+    MU: 2514 rows from 2016-12-12 to 2026-12-11
+  MU: 2514 rows fetched, 2514 new (2016-12-12 .. 2026-12-11)
+    AMZN: 2514 rows from 2016-12-12 to 2026-12-11
+  AMZN: 2514 rows fetched, 2514 new (2016-12-12 .. 2026-12-11)
+    META: 2514 rows from 2016-12-12 to 2026-12-11
+  META: 2514 rows fetched, 2514 new (2016-12-12 .. 2026-12-11)
+    SNDK: 460 rows from 2025-02-13 to 2026-12-11
+  SNDK: 460 rows fetched, 460 new (2025-02-13 .. 2026-12-11)
+    ADBE: 2514 rows from 2016-12-12 to 2026-12-11
+  ADBE: 2514 rows fetched, 2514 new (2016-12-12 .. 2026-12-11)
+Added 35656 rows to data/stock_history.csv
+Workbook: data/stock-history/US_Stock_History.xlsx
