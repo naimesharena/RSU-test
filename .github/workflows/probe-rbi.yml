@@ -14,63 +14,82 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Probe RBI archive POST
+      - name: Probe RBI archive limits and export
         run: |
           pip install requests beautifulsoup4 -q
           python - <<'PY' > probe-report.txt 2>&1
           import re, requests
           from bs4 import BeautifulSoup
+
           s = requests.Session()
           s.headers.update({"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/124.0 Safari/537.36"})
-          url = "https://www.rbi.org.in/Scripts/ReferenceRateArchive.aspx"
+          URL = "https://www.rbi.org.in/Scripts/ReferenceRateArchive.aspx"
 
-          def hidden(html):
+          def state(html):
               soup = BeautifulSoup(html, "html.parser")
-              d = {}
-              for inp in soup.find_all("input", {"type": "hidden"}):
-                  if inp.get("name"):
-                      d[inp["name"]] = inp.get("value") or ""
-              return d, soup
+              h = {i["name"]: (i.get("value") or "") for i in soup.find_all("input", {"type": "hidden"}) if i.get("name")}
+              return h, soup
 
-          html = s.get(url, timeout=30).text
-          h, _ = hidden(html)
-          # try a DD/MM/YYYY range across a month
-          for fmt, frm, to in [("DD/MM/YYYY", "01/11/2026", "30/11/2026"),
-                               ("MM/DD/YYYY", "11/01/2026", "11/30/2026")]:
-              data = dict(h)
-              data.update({"chkAll": "on", "txtFromDate": frm, "txtToDate": to,
-                           "btnSubmit": "GO", "UsrFontCntr$txtSearch": ""})
-              r = s.post(url, data=data, timeout=60)
-              print(f"\n===== POST {fmt} {frm}..{to} -> {r.status_code} {len(r.text)} bytes")
-              _, soup2 = hidden(r.text)
-              tables = soup2.find_all("table")
-              print(f"tables: {len(tables)}")
-              for ti, t in enumerate(tables):
+          def query(frm, to):
+              html = s.get(URL, timeout=30).text
+              h, _ = state(html)
+              data = dict(h); data.update({"chkAll": "on", "txtFromDate": frm, "txtToDate": to,
+                                           "btnSubmit": "GO", "UsrFontCntr$txtSearch": ""})
+              r = s.post(URL, data=data, timeout=60)
+              return r
+
+          def result_table(soup):
+              best = None
+              for t in soup.find_all("table"):
                   rows = t.find_all("tr")
-                  txt = re.sub(r"\s+", " ", t.get_text(" ")).strip()
-                  if "USD" in txt or "Rate" in txt:
-                      print(f"  table {ti}: {len(rows)} rows | {txt[:400]}")
-                      for row in rows[:6]:
-                          cells = [c.get_text(" ").strip() for c in row.find_all(["td", "th"])]
-                          if any(cells):
-                              print("     ", cells[:8])
-              acts = set()
-              for f in soup2.find_all(["a", "input"], href=True) + soup2.find_all("input", onclick=True):
-                  href = f.get("href") or ""
-                  onc = f.get("onclick") or ""
-                  if any(k in (href + onc).lower() for k in ("excel", "export", "download", "xls")):
-                      acts.add((f.get_text(strip=True)[:40], href[:120], onc[:120]))
-              print("  export-ish actions:")
-              for a in list(acts)[:10]:
-                  print("     ", a)
-              if fmt == "DD/MM/YYYY" and "USD" in re.sub(r"\s+", " ", tables[-1].get_text(" ")):
-                  break
+                  if rows and "Date" in rows[0].get_text():
+                      best = (t, rows)
+              return best
+
+          for label, frm, to in [("ONE MONTH", "01/10/2026", "31/10/2026"),
+                                 ("TWO MONTHS", "01/09/2026", "31/10/2026"),
+                                 ("ONE YEAR", "01/01/2026", "31/12/2026")]:
+              try:
+                  r = query(frm, to)
+                  _, soup = state(r.text)
+                  got = result_table(soup)
+                  if not got:
+                      print(f"\n== {label} {frm}..{to}: no result table ({r.status_code})")
+                      continue
+                  t, rows = got
+                  data_rows = [x for x in rows if re.match(r"\d{2}/\d{2}/\d{4}", x.get_text(strip=True)[:10])]
+                  dates = [x.find_all(["td","th"])[0].get_text(strip=True) for x in data_rows]
+                  print(f"\n== {label} {frm}..{to}: status {r.status_code}, "
+                        f"{len(data_rows)} data rows, first {dates[:1]}, last {dates[-1:]}")
+                  # look for pagination hints
+                  txt = re.sub(r"\s+", " ", soup.get_text(" "))
+                  for kw in ("next", "Next", "page", "Page", "more than", "maximum"):
+                      for m in re.finditer(kw, txt):
+                          print("   hint:", txt[max(0,m.start()-60):m.start()+80].strip()[:150])
+                          break
+              except Exception as exc:
+                  print(f"\n== {label} FAILED: {exc}")
+
+          # official Excel export
+          try:
+              r = query("01/11/2026", "30/11/2026")
+              h, soup = state(r.text)
+              data = dict(h); data.update({"__EVENTTARGET": "lnkDownloadExcel", "__EVENTARGUMENT": ""})
+              x = s.post(URL, data=data, timeout=90)
+              print(f"\n== EXCEL EXPORT: status {x.status_code}, "
+                    f"content-type {x.headers.get('Content-Type')}, {len(x.content)} bytes")
+              print(f"   disposition: {x.headers.get('Content-Disposition')}")
+              print(f"   magic: {x.content[:8]!r}")
+              open("/tmp/rbi.xls","wb").write(x.content)
+          except Exception as exc:
+              print(f"\n== EXCEL EXPORT FAILED: {exc}")
           PY
           cat probe-report.txt
+          ls -la /tmp/rbi.xls 2>/dev/null || true
       - name: Publish
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add probe-report.txt
-          git diff --cached --quiet || git commit -m "chore: RBI POST probe [skip ci]"
+          git diff --cached --quiet || git commit -m "chore: RBI limits probe [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME}"
