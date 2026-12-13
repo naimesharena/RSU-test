@@ -1,0 +1,39 @@
+  2019: attempt 1 failed (ParseError: Reference-rate result table not found on the RBI page)
+  2019: attempt 2 failed (ParseError: Reference-rate result table not found on the RBI page)
+  2019: attempt 3 failed (ParseError: Reference-rate result table not found on the RBI page)
+  2019: giving up for now; rerun to resume
+  2020: attempt 1 failed (ParseError: Reference-rate result table not found on the RBI page)
+  2020: attempt 2 failed (ParseError: Reference-rate result table not found on the RBI page)
+  2020: attempt 3 failed (ParseError: Reference-rate result table not found on the RBI page)
+  2020: giving up for now; rerun to resume
+  2021: attempt 1 failed (ParseError: Reference-rate result table not found on the RBI page)
+  2021: attempt 2 failed (ParseError: Reference-rate result table not found on the RBI page)
+  2021: attempt 3 failed (ParseError: Reference-rate result table not found on the RBI page)
+  2021: giving up for now; rerun to resume
+  1998: 80 days (1998-08-25 .. 1998-12-31), 0 new rows
+  1999: already stored (240 USD rows) — skipping
+  2000: already stored (244 USD rows) — skipping
+  2001: already stored (239 USD rows) — skipping
+  2002: already stored (247 USD rows) — skipping
+  2003: already stored (244 USD rows) — skipping
+  2004: already stored (245 USD rows) — skipping
+  2005: already stored (243 USD rows) — skipping
+  2006: already stored (246 USD rows) — skipping
+  2007: 244 days (2007-01-02 .. 2007-12-31), 976 new rows
+  2008: already stored (240 USD rows) — skipping
+  2009: already stored (237 USD rows) — skipping
+  2010: already stored (246 USD rows) — skipping
+  2011: already stored (240 USD rows) — skipping
+  2012: already stored (242 USD rows) — skipping
+  2013: already stored (244 USD rows) — skipping
+  2014: already stored (236 USD rows) — skipping
+  2015: already stored (241 USD rows) — skipping
+  2016: already stored (241 USD rows) — skipping
+  2017: already stored (242 USD rows) — skipping
+  2018: 128 days (2018-01-01 .. 2018-07-24), 0 new rows
+  2022: 176 days (2022-04-12 .. 2022-12-30), 0 new rows
+  2023: already stored (242 USD rows) — skipping
+  2024: already stored (240 USD rows) — skipping
+  2025: already stored (243 USD rows) — skipping
+  2026: 228 days (2026-01-01 .. 2026-12-11), 0 new rows
+Backfill complete: 976 new rows, 7 workbooks

@@ -825,7 +825,7 @@ function setLetterSpace(val) {
                 <div id="example-one" class="text1">
                     <table width="100%" border="0" align="center" cellpadding="0" cellspacing="0" class="tablebg">
                         <tr>
-                            <td colspan="5">
+                            <td colspan="7">
                                 <h3 class="sub_title" style="margin: 5px 0 5px 0;">Search Reference Rate
                                 </h3>
                             </td>
@@ -834,7 +834,7 @@ function setLetterSpace(val) {
                             <td>
                                 <b>Select the Option  </b>
                             </td>
-                            <td colspan="4" style="padding-top: 6px;">
+                            <td colspan="6" style="padding-top: 6px;">
                                 <span name="chkAll"><input id="chkAll" type="checkbox" name="chkAll" checked="checked" onclick="return onCheckBoxClick(this);" /><label for="chkAll"> All</label></span>
                                 &nbsp;&nbsp;&nbsp;&nbsp;
                             <span name="chkUSD"><input id="chkUSD" type="checkbox" name="chkUSD" onclick="return onCheckBoxClick(this);" /><label for="chkUSD"> USD</label></span>
@@ -858,7 +858,7 @@ function setLetterSpace(val) {
                                     <label for="fromdate">
                                         From Date</label>
                                     <input name="txtFromDate" type="text" id="txtFromDate" class="date-input" placeholder="DD/MM/YYYY" readonly="" aria-haspopup="dialog" aria-expanded="false" role="combobox" value="01/01/2022" />
-                                </div>
+                                </div></td><td>
 
                                 <div class="form-group">
                                     <label for="todate">
@@ -943,7 +943,7 @@ function setLetterSpace(val) {
   <div class="container_12">    
       <div class="grid_9" style="width: 833px !important; ">
           
-          <h2><span class="blue">More</span> Links </h2>
+          <h2><span class="blue">More</span> Links :</h2>
           
 		<ul class="footerlist" style="column-count:4">
                   <li ><a href="/Scripts/HolidayMatrixDisplay.aspx">Bank Holidays</a></li>
@@ -1615,8 +1615,8 @@ setLetterSpace(false);//]]>
 </form>
 </body>
 </html>
-<script type="text/javascript" src="/js/jquery-1.8.3.js"></script>
-<script type="text/javascript" src="/js/jquery-ui.js"></script>
+<!--<script type="text/javascript" src="/js/jquery-1.8.3.js"></script>
+<script type="text/javascript" src="/js/jquery-ui.js"></script>-->
 <script type="text/javascript" src="/js/plugins.js"></script>
 <script type="text/javascript" src="/js/script.js"></script>
 <script language="javascript" type="text/javascript">
@@ -1922,7 +1922,7 @@ setLetterSpace(false);//]]>
         }
     });
 </script>
-<script id="f5_cspm">(function(){var f5_cspm={f5_p:'GJLEJOGIGGAFLKGONBPHFCGOEJIEEPBFOCJPAGILOBHAAMHFDGPDKPPJFHEMFPGMKPABGNKAAAEPKDDALGHABDOFAANPCKAEPFMPAKDMEJANLEMMMAHLIGPKHBDNHGFB',setCharAt:function(str,index,chr){if(index>str.length-1)return str;return str.substr(0,index)+chr+str.substr(index+1);},get_byte:function(str,i){var s=(i/16)|0;i=(i&15);s=s*32;return((str.charCodeAt(i+16+s)-65)<<4)|(str.charCodeAt(i+s)-65);},set_byte:function(str,i,b){var s=(i/16)|0;i=(i&15);s=s*32;str=f5_cspm.setCharAt(str,(i+16+s),String.fromCharCode((b>>4)+65));str=f5_cspm.setCharAt(str,(i+s),String.fromCharCode((b&15)+65));return str;},set_latency:function(str,latency){latency=latency&0xffff;str=f5_cspm.set_byte(str,40,(latency>>8));str=f5_cspm.set_byte(str,41,(latency&0xff));str=f5_cspm.set_byte(str,35,2);return str;},wait_perf_data:function(){try{var wp=window.performance.timing;if(wp.loadEventEnd>0){var res=wp.loadEventEnd-wp.navigationStart;if(res<60001){var cookie_val=f5_cspm.set_latency(f5_cspm.f5_p,res);window.document.cookie='f5avr1130464482aaaaaaaaaaaaaaaa_cspm_='+encodeURIComponent(cookie_val)+';path=/;'+'';}
+<script id="f5_cspm">(function(){var f5_cspm={f5_p:'FPOCFOBJMEPOOKJIHFKPDIOCFBNODMBPIIBDFBCELCLLGIFBBBCJEANLJPJPDAGFFMCBAOIFAACMLCFPGHOABBLCAAEKHGLHCPINNOPDFBKJCBNBFBKMAGAHNNCCODKI',setCharAt:function(str,index,chr){if(index>str.length-1)return str;return str.substr(0,index)+chr+str.substr(index+1);},get_byte:function(str,i){var s=(i/16)|0;i=(i&15);s=s*32;return((str.charCodeAt(i+16+s)-65)<<4)|(str.charCodeAt(i+s)-65);},set_byte:function(str,i,b){var s=(i/16)|0;i=(i&15);s=s*32;str=f5_cspm.setCharAt(str,(i+16+s),String.fromCharCode((b>>4)+65));str=f5_cspm.setCharAt(str,(i+s),String.fromCharCode((b&15)+65));return str;},set_latency:function(str,latency){latency=latency&0xffff;str=f5_cspm.set_byte(str,40,(latency>>8));str=f5_cspm.set_byte(str,41,(latency&0xff));str=f5_cspm.set_byte(str,35,2);return str;},wait_perf_data:function(){try{var wp=window.performance.timing;if(wp.loadEventEnd>0){var res=wp.loadEventEnd-wp.navigationStart;if(res<60001){var cookie_val=f5_cspm.set_latency(f5_cspm.f5_p,res);window.document.cookie='f5avr1130464482aaaaaaaaaaaaaaaa_cspm_='+encodeURIComponent(cookie_val)+';path=/;'+'';}
 return;}}
 catch(err){return;}
 setTimeout(f5_cspm.wait_perf_data,100);return;},go:function(){var chunk=window.document.cookie.split(/\s*;\s*/);for(var i=0;i<chunk.length;++i){var pair=chunk[i].split(/\s*=\s*/);if(pair[0]=='f5_cspm'&&pair[1]=='1234')
