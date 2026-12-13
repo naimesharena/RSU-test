@@ -1,28 +1,16 @@
-GET 200 80213
 
-== inputs ==
-  hidden     __EVENTTARGET                
-  hidden     __EVENTARGUMENT              
-  hidden     __VIEWSTATE                  /wEPDwUKMTk1NTk3MDQ0OWQYAQUeX1
-  hidden     __VIEWSTATEGENERATOR         6A117BB1
-  hidden     __EVENTVALIDATION            /wEdABaqOLeLFuEIDei8lN9vTnnazc
-  text       UsrFontCntr$txtSearch        
-  submit     UsrFontCntr$btn              
-  checkbox   chkAll                       
-  checkbox   chkUSD                       
-  checkbox   chkGBP                       
-  checkbox   chkEURO                      
-  checkbox   chkYEN                       
-  checkbox   chkAED                       
-  checkbox   chkIDR                       
-  checkbox   chkRUB                       
-  text       txtFromDate                  
-  text       txtToDate                    
-  submit     btnSubmit                     GO 
-
-== selects ==
-
-== tables ==
-  table 0: Search Reference Rate Select the Option All &nbsp;&nbsp;&nbsp;&nbsp; USD &nbsp;&nbsp;&nbsp;&nbsp; GBP &nbsp;&nbsp;&nbsp;&nbsp; EUR &nbsp;&nbsp;&nbsp;&nbsp; JPY &nbsp;&nbsp;&nbsp;&nbsp; AED &nbsp;&nbsp;&nbsp;&nbsp; IDR &nbsp;&nbsp;&nbsp;&nbsp; RUB Fro
-  table 1: Download to: Excel
-  table 2: 
+===== POST DD/MM/YYYY 01/11/2026..30/11/2026 -> 200 96713 bytes
+tables: 3
+  table 0: 3 rows | Search Reference Rate Select the Option All USD GBP EUR JPY AED IDR RUB From Date To Date
+      ['Search Reference Rate']
+      ['Select the Option', 'All \r\n                                \xa0\xa0\xa0\xa0\r\n                              USD \r\n                                \xa0\xa0\xa0\xa0\r\n                              GBP \r\n                                \xa0\xa0\xa0\xa0\r\n                              EUR \r\n                                \xa0\xa0\xa0\xa0\r\n                              JPY \r\n                                \xa0\xa0\xa0\xa0\r\n                              AED \r\n                                \xa0\xa0\xa0\xa0\r\n                              IDR \r\n                                 \xa0\xa0\xa0\xa0\r\n                              RUB']
+      ['From Date \n \n \n \n \r\n                                        To Date', '']
+  table 2: 20 rows | Date USD (INR / 1 USD) GBP (INR / 1 GBP) EUR (INR / 1 EUR) JPY (INR / 100 JPY) AED (INR / 1 AED) IDR (INR / 10000 IDR) RUB (INR / 1 RUB) 30/11/2026 92.5699 121.0743 101.0391 57.9700 25.2029 50.3179 1.1236 27/11/2026 92.9139 121.9563 102.0086 58.3200 25.2967 50.5790 1.1297 26/11/2026 92.4799 121.1511 101.3897 58.0800 25.1786 50.2756 1.1230 25/11/2026 92.4895 120.9670 101.1280 58.0000 25.1818 50.542
+      ['Date', 'USD (INR / 1 USD)', 'GBP (INR / 1 GBP)', 'EUR (INR / 1 EUR)', 'JPY (INR / 100 JPY)', 'AED (INR / 1 AED)', 'IDR (INR / 10000 IDR)', 'RUB (INR / 1 RUB)']
+      ['30/11/2026', '92.5699', '121.0743', '101.0391', '57.9700', '25.2029', '50.3179', '1.1236']
+      ['27/11/2026', '92.9139', '121.9563', '102.0086', '58.3200', '25.2967', '50.5790', '1.1297']
+      ['26/11/2026', '92.4799', '121.1511', '101.3897', '58.0800', '25.1786', '50.2756', '1.1230']
+      ['25/11/2026', '92.4895', '120.9670', '101.1280', '58.0000', '25.1818', '50.5424', '1.1229']
+      ['23/11/2026', '92.7968', '121.7905', '102.0403', '58.3900', '25.2656', '51.0000', '1.1323']
+  export-ish actions:
+      ('Excel', "javascript:__doPostBack('lnkDownloadExcel','')", "return confirm('Are you sure you want to download this document?');")
