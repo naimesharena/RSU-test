@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 from openpyxl import load_workbook
-from .core import make_output, discover_repo_data_root, normalize_data_root
+from .core import make_output, ensure_daily_feed_data, normalize_data_root
 
 class TaxWorkingApp(tk.Tk):
     def __init__(self):
@@ -16,9 +16,8 @@ class TaxWorkingApp(tk.Tk):
         self.configure(bg="#f3f6fa")
         self.market_path=tk.StringVar();self.rate_path=tk.StringVar();self.fy=tk.IntVar(value=2025)
         self.rate_sheet=tk.StringVar();self.date_col=tk.StringVar(value="1");self.rate_col=tk.StringVar(value="2")
-        discovered=discover_repo_data_root()
-        self.data_root=tk.StringVar(value=str(discovered) if discovered else "")
-        self.use_repo_rates=tk.BooleanVar(value=bool(discovered));self.rate_currency=tk.StringVar(value="USD")
+        self.data_root=tk.StringVar(value="")
+        self.use_repo_rates=tk.BooleanVar(value=True);self.rate_currency=tk.StringVar(value="USD")
         self.gl_paths=[];self.holding_paths=[];self.pdf_paths=[];self.sheet_vars={}
         self._style();self._build()
 
@@ -61,7 +60,7 @@ class TaxWorkingApp(tk.Tk):
         ttk.Label(card,text="2  Stock and exchange-rate sources",style="Section.TLabel").pack(anchor="w")
         self.file_row(card,"Stock / market-data workbook (optional)",self.market_path,self._choose_market)
         feedrow=ttk.Frame(card,style="Card.TFrame");feedrow.pack(fill="x",pady=(7,0))
-        ttk.Label(feedrow,text="Daily feed repository",background="#ffffff",width=26).pack(side="left")
+        ttk.Label(feedrow,text="Feed folder (optional local override)",background="#ffffff",width=30).pack(side="left")
         ttk.Entry(feedrow,textvariable=self.data_root,state="readonly").pack(side="left",fill="x",expand=True,padx=7)
         ttk.Button(feedrow,text="Browse",command=self._choose_data_root).pack(side="left")
         mode=ttk.Frame(card,style="Card.TFrame");mode.pack(fill="x",pady=(5,0))
@@ -102,7 +101,7 @@ class TaxWorkingApp(tk.Tk):
         self._update_file_tabs()
         note=ttk.Label(main,text="Important: draft working tool only. Validate source completeness, applicable Schedule FA instructions, conversion rules, capital-gains classification, FTC and notified AY forms with a qualified tax professional.",style="Sub.TLabel",wraplength=1020)
         note.pack(anchor="w",pady=(12,0))
-        if self.data_root.get():self._activate_feed_directory()
+        self._load_live_feed()
 
     def file_row(self,parent,label,var,command):
         r=ttk.Frame(parent,style="Card.TFrame");r.pack(fill="x",pady=(8,0))
@@ -127,8 +126,21 @@ class TaxWorkingApp(tk.Tk):
         self.files_notebook.tab(self.holding_tab,text=f"ByStatus Holdings ({len(self.holding_paths)})")
         self.files_notebook.tab(self.pdf_tab,text=f"PDF Statements ({len(self.pdf_paths)})")
 
+    def _load_live_feed(self):
+        if not self.use_repo_rates.get():return
+        self.status.configure(text="Fetching latest stock and USD exchange data from the daily-feed repository…")
+        self.update_idletasks()
+        try:
+            root,issues=ensure_daily_feed_data()
+            self.data_root.set(str(root))
+            self._activate_feed_directory()
+            self.status.configure(text=("Daily-feed repository loaded." if not issues else
+                                        f"Daily feed loaded with {len(issues)} refresh warning(s); see Error Report after generation."))
+        except Exception as exc:
+            self.status.configure(text=f"Live feed unavailable: {exc}. You can select a local feed folder or continue with review warnings.")
+
     def _choose_data_root(self):
-        selected=filedialog.askdirectory(title="Choose the daily-feed repository root or its data folder")
+        selected=filedialog.askdirectory(title="Choose a local daily-feed checkout or its data folder")
         if not selected:return
         root=normalize_data_root(selected)
         self.data_root.set(str(root) if root else selected)
@@ -150,9 +162,7 @@ class TaxWorkingApp(tk.Tk):
             self.status.configure(text="Feed folder selected; stock-history workbook not found. Add files manually or continue with report warnings.")
 
     def _source_mode_changed(self):
-        if self.use_repo_rates.get():
-            if self.data_root.get():self._activate_feed_directory()
-            else:self.status.configure(text="Select the daily-feed repository folder, or continue with manual/blank rates.")
+        if self.use_repo_rates.get():self._load_live_feed()
         else:self.status.configure(text="Manual workbook mode selected. The custom exchange-rate sheet will be used.")
 
     def _period_update(self):

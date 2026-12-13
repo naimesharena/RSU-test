@@ -1,12 +1,32 @@
 import tempfile
 import unittest
+import os
 from datetime import datetime
+from unittest.mock import patch
 from pathlib import Path
 from openpyxl import Workbook, load_workbook
 from app.core import (make_output, _extract_pdf_stock_positions, _extract_pdf_cash_events,
-                      read_holding_files, load_repository_rates, lookup_repository_rate)
+                      read_holding_files, load_repository_rates, lookup_repository_rate,
+                      ensure_daily_feed_data)
 
 class CoreTests(unittest.TestCase):
+    def test_live_feed_fetch_is_cached_and_uses_requested_branch(self):
+        class Response:
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def read(self,limit):return b"remote-feed-fixture"
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,{"RSU_FEED_CACHE_DIR":d}), \
+             patch("app.core.urlopen",return_value=Response()) as fetch:
+            root,issues=ensure_daily_feed_data()
+            self.assertFalse(issues)
+            self.assertTrue((root/"stock-history"/"US_Stock_History.xlsx").exists())
+            self.assertEqual(fetch.call_count,4)
+            self.assertTrue(all("arena%2Fd0bb8a22-rsu" in call.args[0].full_url for call in fetch.call_args_list))
+            again,issues=ensure_daily_feed_data()
+            self.assertEqual(root,again)
+            self.assertFalse(issues)
+            self.assertEqual(fetch.call_count,4) # fresh cache avoids repeated requests
+
     def test_repo_rate_priority_and_rbi_fallback(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);sbi_dir=root/"SBI-TT-rate";rbi_dir=root/"RBI-reference-rate"

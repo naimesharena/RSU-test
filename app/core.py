@@ -9,7 +9,12 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterable
+from concurrent.futures import ThreadPoolExecutor
+import os
 import re
+import time
+from urllib.parse import quote, urlencode
+from urllib.request import Request, urlopen
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill, Border, Side, Alignment
@@ -98,6 +103,83 @@ def discover_repo_data_root():
     for candidate in (root/"data",root):
         if (candidate/"SBI-TT-rate").is_dir() or (candidate/"stock-history").is_dir():return candidate
     return None
+
+
+FEED_REPOSITORY="naimesharena/RSU"
+FEED_BRANCH="arena/d0bb8a22-rsu"
+FEED_CACHE_SECONDS=6*60*60
+FEED_FILES=(
+    "data/stock-history/US_Stock_History.xlsx",
+    "data/SBI-TT-rate/USD.xlsx",
+    "data/RBI-reference-rate/USD.xlsx",
+    "final Calculation sheet-2025-26- DEEPAK.xlsx",
+)
+
+
+def feed_cache_root():
+    override=os.environ.get("RSU_FEED_CACHE_DIR")
+    if override:return Path(override).expanduser().resolve()
+    if os.name=="nt":
+        base=Path(os.environ.get("LOCALAPPDATA",Path.home()/"AppData"/"Local"))
+    else:
+        base=Path(os.environ.get("XDG_CACHE_HOME",Path.home()/".cache"))
+    return base/"rsu-tax-working"/"daily-feed"
+
+
+def _has_feed_layout(root: Path):
+    return any((root/name).is_dir() for name in ("SBI-TT-rate","RBI-reference-rate","stock-history"))
+
+
+def ensure_daily_feed_data(data_root: str | Path | None = None):
+    """Use a selected local feed, otherwise refresh/cache the live daily-feed branch.
+
+    Public GitHub Contents API raw responses are used, so the desktop app needs no
+    Git checkout, token, or manually selected workbook. A local/cached copy remains
+    available when the network is unavailable.
+    """
+    cache_root=feed_cache_root();cache_data=cache_root/"data"
+    selected=normalize_data_root(data_root)
+    cache_selected=selected is not None and selected.resolve()==cache_data.resolve()
+    if selected is not None and not cache_selected and _has_feed_layout(selected):
+        return selected,[]
+
+    if data_root is None:
+        local=discover_repo_data_root()
+    else:local=None
+    marker=cache_root/".last_sync_epoch"
+    all_cached=all((cache_root/path).is_file() for path in FEED_FILES)
+    try:last_sync=float(marker.read_text().strip()) if marker.exists() else 0
+    except (ValueError,OSError):last_sync=0
+    if all_cached and time.time()-last_sync<FEED_CACHE_SECONDS:
+        return cache_data,[]
+
+    issues=[];cache_root.mkdir(parents=True,exist_ok=True)
+    def fetch_one(relative_path):
+        target=cache_root/relative_path;target.parent.mkdir(parents=True,exist_ok=True)
+        api_url=(f"https://api.github.com/repos/{FEED_REPOSITORY}/contents/"
+                 f"{quote(relative_path,safe='/')}?{urlencode({'ref':FEED_BRANCH})}")
+        request=Request(api_url,headers={"Accept":"application/vnd.github.raw+json",
+                                         "User-Agent":"RSU-tax-working-tool"})
+        try:
+            with urlopen(request,timeout=20) as response:payload=response.read(50*1024*1024+1)
+            if len(payload)>50*1024*1024:raise ValueError("Feed file exceeded 50 MB safety limit")
+            if not payload:raise ValueError("GitHub returned an empty feed file")
+            temporary=target.with_suffix(target.suffix+".download")
+            temporary.write_bytes(payload);temporary.replace(target)
+            return None
+        except Exception as exc:
+            cached="cached copy retained" if target.exists() else "no cached copy available"
+            return Issue("Review" if target.exists() else "Error","Daily Feed Refresh",
+                         f"Could not fetch {relative_path} from {FEED_BRANCH}: {exc}; {cached}.",str(target))
+    with ThreadPoolExecutor(max_workers=len(FEED_FILES)) as executor:
+        issues.extend(issue for issue in executor.map(fetch_one,FEED_FILES) if issue)
+    if all((cache_root/path).is_file() for path in FEED_FILES):
+        marker.write_text(str(time.time()))
+        return cache_data,issues
+    if local is not None and _has_feed_layout(local):
+        issues.append(Issue("Review","Daily Feed Refresh","Live feed is incomplete; using the repository-local data folder instead.",str(local)))
+        return local,issues
+    return cache_data,issues
 
 
 def find_legacy_exchange_workbook(data_root: str | Path):
@@ -427,7 +509,10 @@ def make_output(*, fy_start: int, gl_paths: list[str] | None = None, holding_pat
     fy_start_date=date(fy_start,4,1); fy_end=date(fy_start+1,3,31)
     cy_start=date(fy_start,1,1); cy_end=date(fy_start,12,31)
     issues=[];gl_paths=gl_paths or [];holding_paths=holding_paths or [];pdf_paths=pdf_paths or [];market_sheets=market_sheets or {}
-    data_root=normalize_data_root(data_root)
+    if use_repo_rates:
+        data_root,feed_refresh_issues=ensure_daily_feed_data(data_root)
+        issues.extend(feed_refresh_issues)
+    else:data_root=normalize_data_root(data_root)
     if data_root and not market_path:
         bundled_market=data_root/"stock-history"/"US_Stock_History.xlsx"
         if bundled_market.exists():market_path=str(bundled_market)
