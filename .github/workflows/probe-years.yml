@@ -18,33 +18,55 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r scripts/requirements.txt
-      - name: Probe archive depth
+      - name: Diagnose failing years
         run: |
           python - <<'PY' > probe-years.txt 2>&1
-          import datetime as dt, time, sys
+          import datetime as dt, sys, traceback
           sys.path.insert(0, "scripts")
-          from fetch_rbi_reference_rate import fetch_range
+          from fetch_rbi_reference_rate import fetch_range, parse_table, _hidden_fields, ARCHIVE_URL
+          import requests
 
-          for start in (1998, 2000, 2003, 2005):
+          for year in (2007, 2019, 2020, 2021):
+              print(f"\n===== {year}")
               try:
-                  t0 = time.time()
-                  rows, _ = fetch_range(dt.date(start, 1, 1), dt.date(start, 12, 31))
-                  print(f"{start}: {len(rows)} rows, "
-                          f"{min(d for d,_ in rows)} .. {max(d for d,_ in rows)}, "
-                          f"{time.time()-t0:.1f}s")
+                  rows, html = fetch_range(dt.date(year,1,1), dt.date(year,12,31))
+                  print(f"  OK {len(rows)} rows")
               except Exception as exc:
-                  print(f"{start}: FAILED {type(exc).__name__}: {exc}")
-
-          # a single huge range: how much does the archive return?
-          for label, a, b in [("10 years", dt.date(2016,1,1), dt.date(2025,12,31)),
-                              ("24 years", dt.date(2003,1,1), dt.date(2026,12,11))]:
-              try:
-                  t0 = time.time()
-                  rows, html = fetch_range(a, b)
-                  print(f"{label}: {len(rows)} rows, {len(html)//1024} KB, {time.time()-t0:.1f}s, "
-                          f"{min(d for d,_ in rows)} .. {max(d for d,_ in rows)}")
-              except Exception as exc:
-                  print(f"{label}: FAILED {type(exc).__name__}: {exc}")
+                  print(f"  FAILED {type(exc).__name__}: {exc}")
+                  # go closer to the metal
+                  try:
+                      s = requests.Session()
+                      s.headers.update({"User-Agent": "Mozilla/5.0 Chrome/124.0"})
+                      g = s.get(ARCHIVE_URL, timeout=60)
+                      print(f"  GET {g.status_code} {len(g.text)}")
+                      d = _hidden_fields(g.text)
+                      d.update({"chkAll":"on","txtFromDate":f"01/01/{year}",
+                                "txtToDate":f"31/12/{year}","btnSubmit":"GO",
+                                "UsrFontCntr$txtSearch":""})
+                      p = s.post(ARCHIVE_URL, data=d, timeout=120)
+                      print(f"  POST {p.status_code} {len(p.text)} bytes")
+                      body = p.text
+                      low = body.lower()
+                      for kw in ("no record", "not found", "error", "sorry", "unable"):
+                          i = low.find(kw)
+                          if i >= 0:
+                              print(f"  hint[{kw}]: {' '.join(body[max(0,i-120):i+160].split())}")
+                      print("  has table header:", "INR / 1 USD" in body)
+                      # try half-year
+                      d2 = dict(_hidden_fields(s.get(ARCHIVE_URL, timeout=60).text))
+                      d2.update({"chkAll":"on","txtFromDate":f"01/01/{year}",
+                                 "txtToDate":f"30/06/{year}","btnSubmit":"GO",
+                                 "UsrFontCntr$txtSearch":""})
+                      h = s.post(ARCHIVE_URL, data=d2, timeout=120)
+                      print(f"  half-year POST {h.status_code} {len(h.text)} bytes, "
+                            f"has header: {'INR / 1 USD' in h.text}")
+                      try:
+                          r2 = parse_table(h.text)
+                          print(f"  half-year parsed: {len(r2)} rows")
+                      except Exception as e2:
+                          print(f"  half-year parse failed: {type(e2).__name__}: {e2}")
+                  except Exception as e3:
+                      print(f"  deep probe failed: {type(e3).__name__}: {e3}")
           PY
           cat probe-years.txt
       - name: Publish
@@ -52,5 +74,5 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add probe-years.txt
-          git diff --cached --quiet || git commit -m "chore: archive depth probe [skip ci]"
+          git diff --cached --quiet || git commit -m "chore: failing-year diagnosis [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME}"
