@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 jobs:
-  verify:
+  seed:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,20 +18,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r scripts/requirements.txt
-      - name: Dry run against live RBI archive
-        run: |
-          {
-            echo "== dry run =="
-            python scripts/fetch_rbi_reference_rate.py --days 40 --dry-run
-            echo
-            echo "== backfill sample: Jan 2026 =="
-            python scripts/fetch_rbi_reference_rate.py --backfill --from 2026-01-01 --dry-run | head -5
-          } > rbi-verify.txt 2>&1
-          cat rbi-verify.txt
-      - name: Publish
+      - name: Backfill the current year from RBI
+        run: python scripts/fetch_rbi_reference_rate.py --backfill --from 2026-01-01
+      - name: Commit
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add rbi-verify.txt
-          git diff --cached --quiet || git commit -m "chore: RBI live verify [skip ci]"
-          git push origin "HEAD:${GITHUB_REF_NAME}" || true
+          git add -A data
+          git diff --cached --quiet && exit 0
+          git commit -m "RBI reference rates: backfill 2026 [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

@@ -380,8 +380,14 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"RBI reference rate: requesting {start} .. {end}")
     rows, html = fetch_range(start, end)
+    latest_published = max(d for d, _ in rows)
+    lag = (today - latest_published).days
     print(f"  official rows returned: {len(rows)} "
-          f"({min(d for d, _ in rows)} to {max(d for d, _ in rows)})")
+          f"({min(d for d, _ in rows)} to {latest_published})")
+    if lag > 7:
+        print(f"  warning: the archive's newest rate is {lag} days old; "
+              "RBI may be publishing late or the page may have changed",
+              file=sys.stderr)
 
     codes = sorted({c for _, v in rows for c in v})
     latest_date, latest = max(rows, key=lambda r: r[0])
