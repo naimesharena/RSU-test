@@ -1,10 +1,13 @@
-# RSU — ETrade statements, capital gains and SBI TT rates
+# RSU — daily rate and stock archives
 
-This repository holds the ETrade / Qualcomm / AMD statement PDFs, the capital-gains
-working papers, a daily archive of the **SBI telegraphic-transfer (TT) rate** used
-to convert USD amounts into INR for Indian tax purposes (Rule 115 / Rule 206), the
-matching RBI reference rates, and the **Nasdaq OHLCV history** behind the ticker
-sheets in the calculation workbook.
+This repository is the **data feed** for the calculation workbook: a daily archive
+of the **SBI telegraphic-transfer (TT) rate** used to convert USD amounts into INR
+for Indian tax purposes (Rule 115 / Rule 206), the matching **RBI / FBIL reference
+rates**, and the **Nasdaq OHLCV history** behind the ticker sheets.
+
+Statement PDFs and the capital-gains working papers are no longer kept here — they
+remain in this repository's git history (everything up to commit `b6dfe22`) and can
+be recovered with `git checkout b6dfe22 -- <path>`.
 
 ## Two rate sources, kept apart on purpose
 
@@ -19,6 +22,22 @@ sheets in the calculation workbook.
 Rule 115 names the **SBI TT buying rate**, not the reference rate, so the SBI files
 stay the ones for tax conversion. The reference rate is kept alongside for
 book-closing and comparison.
+
+### Repository layout
+
+```
+data/SBI-TT-rate/<CCC>.xlsx          30 workbooks, one per currency
+data/RBI-reference-rate/<CCC>.xlsx    7 workbooks, one per currency
+data/stock-history/US_Stock_History.xlsx  one workbook, one sheet per ticker
+data/sbi_forex_card_rates.csv        tidy SBI history (source for the workbooks)
+data/rbi_reference_rate.csv          tidy RBI history
+data/stock_history.csv               tidy Nasdaq history
+data/pdf/<YYYY>/<MM>/                archived source documents, one per date
+```
+
+Nothing else is stored here: the three scripts under `scripts/` write these paths,
+the three workflows under `.github/workflows/` commit them, and `tests/` covers all
+of it.
 
 ## SBI TT rate archive (automated, daily)
 
