@@ -154,11 +154,46 @@ python scripts/fetch_rbi_reference_rate.py --backfill --from 2026-01-01
 python scripts/fetch_rbi_reference_rate.py --rebuild       # offline, from the CSV
 ```
 
+### Coverage
+
+The archive is backfilled from its first published table:
+
+| | |
+| --- | --- |
+| Range stored | **1998-08-25 → present** |
+| Rows per currency | **5,938** (USD, GBP, EUR, JPY); AED/IDR from 2026-01-22, RUB from 2026-09-15 |
+| Total rows | **24,240** |
+
+The archive has two gaps of its own, and the stored data reproduces them exactly
+rather than inventing values:
+
+* **2018-07-25 → 2022-04-11** — the archive returns *"No results found"* for these
+  dates (2018 therefore stops at 128 days, 2022 resumes on 12 April). This is the
+  well-known RBI/FBIL archive gap; the numbers exist in FBIL's own series but not
+  on this page.
+* AED, IDR and RUB were added to the table much later, so they start in 2026.
+
 RBI publishes on Mumbai business days only, so there is no weekend or holiday
 value — use the most recent earlier date, as with SBI. If the archive's newest
 rate is more than a week old the job prints a warning, since RBI occasionally
-publishes late. The archive has no practical row cap (a full year returns 228
-rows), which is what makes `--backfill` possible.
+publishes late.
+
+### Backfill
+
+```bash
+python scripts/fetch_rbi_reference_rate.py --backfill-all              # 1998 → today
+python scripts/fetch_rbi_reference_rate.py --backfill --from 2026-01-01
+python scripts/fetch_rbi_reference_rate.py --backfill-all --no-resume  # refetch everything
+```
+
+A single 24-year POST times out at the RBI end, so `--backfill-all` walks the
+archive one calendar year per request (≈4.5 s each) and **resumes**: a year that
+already holds a reasonable number of days is skipped, so an interrupted run can
+simply be started again. Missing years are retried three times with backoff.
+
+The USD sanity check accepts **20–200** on purpose: the archive reaches back to
+1998, when the rupee traded near 40/USD (39.41 on 31 December 2007). A narrower
+band would wrongly reject genuine history.
 
 ### Using the rates in your calculation sheet
 
