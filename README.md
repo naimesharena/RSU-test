@@ -90,6 +90,24 @@ The parser refuses to record a card it does not trust: no `USD/INR` row, fewer t
 15 currencies, or a USD TT BUY outside 40–150 raises an error instead of writing
 bad data. GitHub Actions runs the tests before every update.
 
+#### How the PDF is read
+
+SBI prints a labelled table (TT BUY … CN SELL) inside the PDF, so the parser locates
+each of the eight rate columns **by its header label** and reads every currency row
+through that mapping. This keeps all eight columns correctly aligned — critically
+**CN SELL**, the right-most column, which text-order extraction silently loses when a
+cell is blank or when column widths differ. Two weaker readers (x-position
+clustering, then plain text) act as fallbacks if SBI ever changes the document, and
+`--inspect` prints what each one extracts from the live PDF:
+
+```bash
+python scripts/fetch_sbi_tt_rate.py --inspect
+```
+
+Regression tests in `tests/test_parse.py` cover a filled CN SELL, a blank CN SELL
+(it must stay blank rather than shifting into CN BUY), and an eight-column check
+across every currency.
+
 ### Using the rates in your calculation sheet
 
 Point a lookup at the per-currency workbook — for example the USD TT BUY rate on a
