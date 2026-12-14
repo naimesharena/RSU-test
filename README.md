@@ -26,7 +26,7 @@ book-closing and comparison.
 ### Repository layout
 
 ```
-data/SBI-TT-rate/<CCC>.xlsx          30 workbooks, one per currency
+data/SBI-TT-rate/<CCC>.xlsx          31 workbooks, one per currency
 data/RBI-reference-rate/<CCC>.xlsx    7 workbooks, one per currency
 data/stock-history/US_Stock_History.xlsx  one workbook, one sheet per ticker
 data/sbi_forex_card_rates.csv        tidy SBI history (source for the workbooks)
@@ -54,7 +54,7 @@ uses to convert foreign salary, RSU perquisites, dividends and capital gains.**
 
 | Path | What it is |
 | --- | --- |
-| `data/SBI-TT-rate/<CCC>.xlsx` | **One workbook per currency** (30 files: `USD.xlsx`, `EUR.xlsx`, `GBP.xlsx`, …). Each has a `<CCC>` sheet and an `About` sheet |
+| `data/SBI-TT-rate/<CCC>.xlsx` | **One workbook per currency** (31 files: `USD.xlsx`, `EUR.xlsx`, `GBP.xlsx`, …). Each has a `<CCC>` sheet and an `About` sheet |
 | `data/pdf/<YYYY>/<MM>/<YYYY-MM-DD>.pdf` | The original SBI PDF, filed by year → month → card date |
 | `data/sbi_forex_card_rates.csv` | Tidy history, one row per currency per card — the single source the workbooks are built from |
 
@@ -97,6 +97,32 @@ blank (a printed `0` is read as "not quoted", never stored as a zero rate), and 
 days *older than the earliest row the feed already holds* are taken, so a genuine
 capture from SBI's own PDF always outranks a transcription and re-running is a no-op.
 Seeded rows carry `source_url=workbook:<file>#exchangerate`.
+
+### Merging a folder of per-currency CSVs
+
+The same job can be done from a folder of one file per currency
+(`SBI_REFERENCE_RATES_USD.csv`, …) with the sheet's nine columns and a
+`DD/MM/YYYY H.MM` date:
+
+```bash
+python scripts/import_sbi_folder.py --dir "path/to/folder" --check   # verify only
+python scripts/import_sbi_folder.py --dir "path/to/folder"
+```
+
+The importer **verifies before it writes**: every `(date, time, currency)` that the
+folder shares with the feed must agree on all eight rates, and the import is refused
+outright if any disagree. It then adds only keys the feed lacks, so it is safe to run
+repeatedly.
+
+Two rules protect lookups:
+
+* a printed `0` means SBI did not quote that column — it is stored blank, never as a
+  rate of zero;
+* a row where **all eight** rates are unquoted is not stored at all, because a
+  date lookup would otherwise land on a row with nothing in it.
+
+31 currencies are covered, `IDR` included — SBI only began quoting it in September
+2025, so its workbook is naturally shorter.
 
 **PDF folders** keep one file per card date, so the tree fills in naturally:
 
