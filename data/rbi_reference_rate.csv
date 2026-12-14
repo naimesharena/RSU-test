@@ -27685,3 +27685,9 @@ rate_date,currency,unit,rate,captured_utc,source_url,source
 2022-04-11,GBP,1,98.6983,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
 2022-04-11,JPY,100,60.58,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
 2022-04-11,USD,1,75.9627,2026-12-13T13:43:39+00:00,https://www.nseindia.in/api/historicalOR/rbi-reference-rate-stats,nse
+2026-12-14,AED,1,25.0818,2026-12-14T07:55:29+00:00,https://www.rbi.org.in/Scripts/ReferenceRateArchive.aspx,rbi
+2026-12-14,EUR,1,99.3185,2026-12-14T07:55:29+00:00,https://www.rbi.org.in/Scripts/ReferenceRateArchive.aspx,rbi
+2026-12-14,GBP,1,118.9467,2026-12-14T07:55:29+00:00,https://www.rbi.org.in/Scripts/ReferenceRateArchive.aspx,rbi
+2026-12-14,IDR,10000,50.0072,2026-12-14T07:55:29+00:00,https://www.rbi.org.in/Scripts/ReferenceRateArchive.aspx,rbi
+2026-12-14,JPY,100,57.01,2026-12-14T07:55:29+00:00,https://www.rbi.org.in/Scripts/ReferenceRateArchive.aspx,rbi
+2026-12-14,USD,1,92.1225,2026-12-14T07:55:29+00:00,https://www.rbi.org.in/Scripts/ReferenceRateArchive.aspx,rbi
