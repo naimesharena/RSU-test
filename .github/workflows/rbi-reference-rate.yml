@@ -13,6 +13,8 @@ on:
   schedule:
     - cron: "0 9 * * 1-5"      # 14:30 IST, after the ~13:30 publication
     - cron: "30 12 * * 1-5"    # 18:00 IST, second chance for the day
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       days:
