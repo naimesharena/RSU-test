@@ -15,6 +15,8 @@ on:
   schedule:
     - cron: "30 22 * * 1-5"     # ~18:30 ET, after Nasdaq finalises the day
     - cron: "30 2 * * 2-6"      # second chance, ~22:30 ET
+  push:
+    branches: ["arena/12606eff-rsu"]
   workflow_dispatch:
     inputs:
       days:
@@ -34,6 +36,11 @@ concurrency:
 
 jobs:
   fetch:
+    # The data commit this workflow pushes lands on the same branch and would
+    # re-trigger it forever. Skip when the head commit is that data commit.
+    if: >-
+      github.event_name != 'push' ||
+      !startsWith(github.event.head_commit.message, 'Stock history: ')
     runs-on: ubuntu-latest
     timeout-minutes: 20
 

@@ -16,6 +16,8 @@ on:
   schedule:
     - cron: "0 5 * * 1-5"
     - cron: "30 11 * * 1-5"
+  push:
+    branches: ["arena/12606eff-rsu"]
   workflow_dispatch:
     inputs:
       force:
@@ -32,6 +34,11 @@ concurrency:
 
 jobs:
   fetch:
+    # The data commit this workflow pushes lands on the same branch and would
+    # re-trigger it forever. Skip when the head commit is that data commit.
+    if: >-
+      github.event_name != 'push' ||
+      !startsWith(github.event.head_commit.message, 'SBI TT rates: ')
     runs-on: ubuntu-latest
     timeout-minutes: 15
 

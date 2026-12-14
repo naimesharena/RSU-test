@@ -13,6 +13,8 @@ on:
   schedule:
     - cron: "0 9 * * 1-5"      # 14:30 IST, after the ~13:30 publication
     - cron: "30 12 * * 1-5"    # 18:00 IST, second chance for the day
+  push:
+    branches: ["arena/12606eff-rsu"]
   workflow_dispatch:
     inputs:
       days:
@@ -28,6 +30,11 @@ concurrency:
 
 jobs:
   fetch:
+    # The data commit this workflow pushes lands on the same branch and would
+    # re-trigger it forever. Skip when the head commit is that data commit.
+    if: >-
+      github.event_name != 'push' ||
+      !startsWith(github.event.head_commit.message, 'RBI reference rate: ')
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
