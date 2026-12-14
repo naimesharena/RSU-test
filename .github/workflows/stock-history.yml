@@ -1,0 +1,89 @@
+name: US stock history (daily)
+
+# Downloads Nasdaq's own historical quotes table for the tickers used in
+# "final Calculation sheet-2025-26- DEEPAK.xlsx", appends new days to
+# data/stock_history.csv and rebuilds data/stock-history/US_Stock_History.xlsx
+# (one sheet per ticker, columns Date | Close/Last | Volume | Open | High | Low).
+#
+# Nasdaq publishes the session's final row a couple of hours after the 16:00 ET
+# close, i.e. around 21:00-22:00 UTC in winter and 20:00-21:00 UTC in summer.
+# The job runs at 22:30 UTC and again at 02:30 UTC the next morning, so a missed
+# or late run still catches up. Weekends and market holidays simply have no new
+# row: the fetcher treats an empty window as "no trading day", not an error.
+
+on:
+  schedule:
+    - cron: "30 22 * * 1-5"     # ~18:30 ET, after Nasdaq finalises the day
+    - cron: "30 2 * * 2-6"      # second chance, ~22:30 ET
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "How many days back to catch up"
+        default: "7"
+      backfill:
+        description: "Ask for full history (~10 years) instead of the last few days"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stock-history
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r scripts/requirements-dev.txt
+
+      - name: Verify parsers against fixtures
+        run: python -m pytest tests -q
+
+      - name: Fetch stock history
+        id: fetch
+        run: |
+          if [ "${{ inputs.backfill }}" = "true" ]; then
+            python scripts/fetch_stock_history.py --backfill
+          else
+            python scripts/fetch_stock_history.py --days "${{ inputs.days || 7 }}"
+          fi
+
+      - name: Summarise
+        if: always()
+        run: |
+          echo "### Nasdaq OHLCV" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f data/stock_history.csv ]; then
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "Rows in data/stock_history.csv: $(($(wc -l < data/stock_history.csv) - 1))" \
+              >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Commit changes
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A data/stock_history.csv data/stock-history
+
+          if git diff --cached --quiet; then
+            echo "No new stock rows — nothing to commit."
+            exit 0
+          fi
+
+          git commit -m "Stock history: ${{ steps.fetch.outputs.rows_added }} new rows"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
