@@ -13,8 +13,6 @@ on:
   schedule:
     - cron: "0 9 * * 1-5"      # 14:30 IST, after the ~13:30 publication
     - cron: "30 12 * * 1-5"    # 18:00 IST, second chance for the day
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       days:
@@ -42,7 +40,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: scripts/requirements.txt
+          cache-dependency-path: scripts/requirements-dev.txt
 
       - name: Install dependencies
         run: pip install -r scripts/requirements-dev.txt
@@ -63,9 +61,20 @@ jobs:
           git add -A data/RBI-reference-rate data/rbi_reference_rate.csv data/pdf
 
           if git diff --cached --quiet; then
-            echo "No new RBI reference rates — nothing to commit."
+            echo "Nothing new — no commit."
             exit 0
           fi
 
           git commit -m "RBI reference rate: ${{ steps.fetch.outputs.latest_date }}"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+          # Several feeds share this branch, so another run may have pushed while
+          # this one was fetching. Rebase onto whatever landed and try again.
+          for attempt in 1 2 3; do
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+              exit 0
+            fi
+            echo "push rejected (attempt $attempt); rebasing onto origin/${GITHUB_REF_NAME}"
+            git pull --rebase --autostash origin "${GITHUB_REF_NAME}" || true
+          done
+          echo "could not push after 3 attempts" >&2
+          exit 1

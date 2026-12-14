@@ -46,6 +46,55 @@ PDF_ROOT = REPO_ROOT / "data" / "pdf"              # pdf/<YYYY>/<MM>/<YYYY-MM-DD
 CSV_PATH = REPO_ROOT / "data" / "sbi_forex_card_rates.csv"
 
 
+# --------------------------------------------------------------------------- #
+# Saving
+# --------------------------------------------------------------------------- #
+# openpyxl stamps `modified` with the current time, so re-saving identical data
+# produces a different file and the workflow commits nothing but a timestamp.
+# A fixed timestamp makes the output deterministic, so an unchanged workbook is
+# left alone on disk and the daily run stays quiet.
+FIXED_TIMESTAMP = dt.datetime(2026, 1, 1, 0, 0, 0)
+
+
+def save_if_changed(wb, path):
+    """Write `wb` to `path` only when its content actually differs."""
+    # Serialise first, then pin the timestamps inside the package: `wb.save()`
+    # stamps `modified` with the current time after `wb.properties` is set, so
+    # assigning it there has no effect on the bytes written.
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    data = _pin_timestamps(buffer.getvalue())
+    path = Path(path)
+    if path.exists() and path.read_bytes() == data:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return True
+
+
+def _pin_timestamps(data: bytes) -> bytes:
+    """Rewrite docProps/core.xml so created/modified are constant."""
+    import re
+    import zipfile
+
+    stamp = FIXED_TIMESTAMP.strftime("%Y-%m-%dT%H:%M:%SZ").encode()
+    source = zipfile.ZipFile(io.BytesIO(data))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
+        for item in source.infolist():
+            payload = source.read(item.filename)
+            if item.filename == "docProps/core.xml":
+                for tag in (b"created", b"modified"):
+                    payload = re.sub(
+                        rb"(<dcterms:" + tag + rb"[^>]*>)[^<]*(</dcterms:" + tag + rb">)",
+                        rb"\g<1>" + stamp + rb"\g<2>", payload)
+            # Zip entries carry their own timestamp; pin it too, or the archive
+            # bytes differ even when every member is identical.
+            item.date_time = FIXED_TIMESTAMP.timetuple()[:6]
+            target.writestr(item, payload)
+    return out.getvalue()
+
+
 def pdf_path_for(card_date: dt.date) -> Path:
     """data/pdf/<YYYY>/<MM>/<YYYY-MM-DD>.pdf — one file per card date."""
     return PDF_ROOT / f"{card_date:%Y}" / f"{card_date:%m}" / f"{card_date:%Y-%m-%d}.pdf"
@@ -645,7 +694,7 @@ def _write_currency_workbook(code: str, rows: list[dict], *, unit: int) -> Path:
 
     path = workbook_path_for(code)
     path.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(path)
+    save_if_changed(wb, path)
     return path
 
 

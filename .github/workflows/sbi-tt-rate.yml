@@ -16,8 +16,6 @@ on:
   schedule:
     - cron: "0 5 * * 1-5"
     - cron: "30 11 * * 1-5"
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       force:
@@ -46,15 +44,13 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: scripts/requirements.txt
+          cache-dependency-path: scripts/requirements-dev.txt
 
       - name: Install dependencies
-        run: pip install -r scripts/requirements.txt
+        run: pip install -r scripts/requirements-dev.txt
 
-      - name: Verify parser against fixtures
-        run: |
-          pip install pytest
-          python -m pytest tests -q
+      - name: Verify parsers against fixtures
+        run: python -m pytest tests -q
 
       - name: Fetch SBI card and update data files
         id: fetch
@@ -67,11 +63,21 @@ jobs:
 
           git add -A data/SBI-TT-rate data/pdf data/sbi_forex_card_rates.csv
 
-          if git diff --cached --quiet && [ "${{ inputs.force }}" != "true" ]; then
-            echo "No new SBI card since the last run — nothing to commit."
+          if git diff --cached --quiet; then
+            echo "Nothing new — no commit."
             exit 0
           fi
 
           git commit -m "SBI TT rates: ${{ steps.fetch.outputs.card_stamp }}"
-          # Scheduled runs start on a detached HEAD, so push explicitly.
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+          # Several feeds share this branch, so another run may have pushed while
+          # this one was fetching. Rebase onto whatever landed and try again.
+          for attempt in 1 2 3; do
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+              exit 0
+            fi
+            echo "push rejected (attempt $attempt); rebasing onto origin/${GITHUB_REF_NAME}"
+            git pull --rebase --autostash origin "${GITHUB_REF_NAME}" || true
+          done
+          echo "could not push after 3 attempts" >&2
+          exit 1
